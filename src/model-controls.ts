@@ -6,6 +6,22 @@ export const antigravity = 'antigravity'
 export const loginProviders = ['openai-codex', 'openai', antigravity] as const
 export type LoginProvider = (typeof loginProviders)[number]
 
+export const apiProtocols = {
+  'openai-completions': ['OpenAI 兼容 · Chat Completions', 'https://api.openai.com/v1'],
+  'openai-responses': ['OpenAI · Responses', 'https://api.openai.com/v1'],
+  'anthropic-messages': ['Anthropic · Messages', 'https://api.anthropic.com'],
+  'google-generative-ai': ['Google · Gemini', 'https://generativelanguage.googleapis.com/v1beta'],
+} as const
+export type ApiConnection = {
+  provider: string
+  protocol: keyof typeof apiProtocols
+  baseUrl: string
+  model: string
+  vision: boolean
+}
+export type ApiInput = Omit<ApiConnection, 'provider'> & { provider?: string; apiKey: string }
+export const isApiConnection = (provider: string) => /^api-[a-f0-9]{12}$/.test(provider)
+
 export const thinkingSchema = z.enum(['auto', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 export type Thinking = z.infer<typeof thinkingSchema>
 export const thinkingLabels: Record<Thinking, string> = {

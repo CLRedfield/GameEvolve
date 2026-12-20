@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rmdir, unlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 import { InMemoryCredentialStore } from '@earendil-works/pi-ai'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { accountsFor } from '../src/pi/accounts.js'
 import { oauthInteraction } from '../src/pi/auth.js'
+import { ApiStore } from '../src/pi/api.js'
+import { selectModel } from '../src/pi/client.js'
 
 async function offline() {
   const credentials = new InMemoryCredentialStore()
@@ -15,6 +21,55 @@ async function offline() {
   })
   return { credentials, runtime }
 }
+
+test('API 密钥不进入公开列表或订阅凭据；更换地址不能沿用旧密钥或会话', async (t) => {
+  const dir = join(tmpdir(), 'codex-' + randomUUID())
+  const file = join(dir, 'api.bin')
+  await mkdir(dir)
+  t.after(async () => {
+    await unlink(file).catch((e) => {
+      if (e.code !== 'ENOENT') throw e
+    })
+    await rmdir(dir)
+  })
+  // Stand in for the OS vault, not for Pi's real registration and selection.
+  let sealed = ''
+  const store = new ApiStore(file, {
+    isAsyncEncryptionAvailable: async () => true,
+    encryptStringAsync: async (value) => {
+      sealed = value
+      return Buffer.from('opaque')
+    },
+    decryptStringAsync: async () => ({ result: sealed, shouldReEncrypt: false }),
+  })
+  const apiKey = 'fake-test-secret'
+  const input = { protocol: 'openai-completions', model: 'studio/game:7b', vision: true, apiKey }
+  for (const baseUrl of ['http://example.org', 'https://u:p@example.org', 'https://example.org/?key=secret'])
+    await assert.rejects(store.save({ ...input, baseUrl }))
+  const saved = await store.save({ ...input, baseUrl: 'https://example.org/v1/chat/completions/' })
+  assert.equal(saved.baseUrl, 'https://example.org/v1')
+  assert.equal(await readFile(file, 'utf8'), 'opaque')
+  assert.deepEqual(await store.list(), [saved])
+  assert.equal('apiKey' in saved, false)
+  const { runtime, credentials } = await offline()
+  await store.register(runtime)
+  assert.deepEqual(await credentials.list(), [])
+  assert.equal((await runtime.getAuth(saved.provider))?.auth.apiKey, apiKey)
+  assert.equal(selectModel(runtime, saved).baseUrl, saved.baseUrl)
+  assert.throws(() => selectModel(runtime, { ...saved, subscriptionOnly: true }), /计费/)
+  assert.throws(() => selectModel(runtime, { model: saved.model }))
+  const baseUrl = 'https://other.example.org/v1'
+  await assert.rejects(store.save({ ...saved, baseUrl, apiKey: '' }), /密钥/)
+  const updated = await store.save({ ...saved, baseUrl, apiKey: 'replacement-key', vision: false })
+  assert.notEqual(updated.provider, saved.provider)
+  const fresh = await offline()
+  await store.register(fresh.runtime)
+  assert.throws(() => selectModel(fresh.runtime, saved, true))
+  assert.throws(() => selectModel(fresh.runtime, updated))
+  assert.equal(selectModel(fresh.runtime, updated, true).id, saved.model)
+  await store.remove(updated.provider)
+  assert.deepEqual(await store.list(), [])
+})
 
 test('Pi logout removes only the explicitly selected stored subscription', async () => {
   const { credentials, runtime } = await offline()

@@ -197,6 +197,7 @@ dialog.preferences::backdrop {
   flex: none;
 }
 .pref-field input[type='text'],
+.api-editor input[type='password'],
 .pref-field select {
   width: 170px;
   padding: 7px 10px;
@@ -225,7 +226,7 @@ dialog.preferences::backdrop {
   text-align: right;
   padding: 7px 8px;
 }
-.pref-field input:invalid {
+.pref-field input:is(:invalid:not(.api-editor input), :user-invalid) {
   border-color: var(--bad);
 }
 .pref-field button[role='switch'] {
@@ -471,6 +472,44 @@ dialog.preferences::backdrop {
 .identity p {
   user-select: text;
   margin: 8px 0;
+}
+.api-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.api-connections [role='alert'] {
+  color: var(--bad);
+}
+.api-connections p {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.api-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 13px 16px;
+}
+.api-editor label {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  color: var(--mid);
+  font-size: 12.5px;
+}
+.api-editor .full {
+  grid-column: 1 / -1;
+}
+.pref-field .api-editor :is(input[type], select) {
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+}
+.api-editor small {
+  flex: 1 1 200px;
+}
+.api-connections .provider-icon {
+  flex-shrink: 0;
 }
 .models-line select {
   flex: 1;

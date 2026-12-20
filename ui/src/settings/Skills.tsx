@@ -37,10 +37,13 @@ export function useSkills(p: Preferences, change: Change): Item[] {
     })
   return [
     ...skillFields(list, p).map((field) => ({
-      label: field.parameter.label + ' · ' + field.skill,
-      note: field.parameter.description + ' 作为新任务默认值，可在输入框单独调整。',
+      label:
+        field.skill === 'mini-game-design'
+          ? field.parameter.label
+          : field.parameter.label + ' · ' + field.skill,
+      note: field.parameter.description,
       stack: true,
-      keywords: '技能 参数 默认 ' + field.parameter.choices.map((c) => c.label).join(' '),
+      keywords: '技能 参数 默认 ' + field.skill + ' ' + field.parameter.choices.map((c) => c.label).join(' '),
       control: (
         <ParameterControl
           field={field}
@@ -52,7 +55,7 @@ export function useSkills(p: Preferences, change: Change): Item[] {
     })),
     {
       label: '本地扩展 · ' + extraSkills.length + ' 项已授权',
-      note: '自动发现 GameEvolve、Codex 和 Pi 的个人技能。只向模型提供已授权的简介，按需读取 SKILL.md 和已引用的文本资料，不执行外部脚本。输入 $技能名 可指定使用。',
+      note: '开启后，模型可查看技能说明和引用的文本资料，不会执行脚本。在输入框键入 $ 可指定技能。',
       keywords: 'skills 插件 目录 刷新 扫描 安装',
       stack: true,
       control: (
@@ -68,10 +71,7 @@ export function useSkills(p: Preferences, change: Change): Item[] {
             </button>
           </div>
           <small>
-            {error ||
-              (loading
-                ? '扫描中…'
-                : '新建「技能名 / SKILL.md」，同目录可添加 gameevolve.json 声明选项。保存后重新扫描。')}
+            {error || (loading ? '扫描中…' : '把 SKILL.md 放进以技能名命名的文件夹，再点「重新扫描」。')}
           </small>
         </div>
       ),
@@ -84,9 +84,9 @@ export function useSkills(p: Preferences, change: Change): Item[] {
         keywords: '技能 扩展 Skill ' + entry?.description,
         note: entry
           ? entry.companion
-            ? '授权叠加 Codex 同名版本及其参考资料，保留内置适配规则。'
+            ? '同时使用 Codex 的同名技能和参考资料，保留内置规则。'
             : sources[entry.source] + ' · ' + entry.description
-          : '未发现，无法使用。可关闭以移除授权。',
+          : '找不到这个技能。关闭开关可取消授权。',
         control: (
           <button
             role="switch"

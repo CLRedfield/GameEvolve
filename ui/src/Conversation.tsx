@@ -183,7 +183,8 @@ function ResumeSettings({
   const canSkipImage =
     !job.task.chat && job.task.rounds !== 0 && controls.imageMode !== 'off' && job.task.strategy !== 'plan'
   const [skipImage, skip] = useState(slow && controls.imageMode === 'auto')
-  const error = controlsError(controls, models)
+  const textChat = !!job.task.chat && !job.references?.length
+  const error = controlsError(controls, models, textChat)
   return (
     <Dialog title={job.task.chat ? '调整后重试' : '调整后继续'} close={close}>
       <div className="form">
@@ -199,6 +200,7 @@ function ResumeSettings({
         </p>
         {slow && <p>上次在高强度思考时超时了，这里先选了「自动」。模型不变，你也可以切回原档位。</p>}
         <ModelControls
+          textChat={textChat}
           models={models}
           value={controls}
           set={set}

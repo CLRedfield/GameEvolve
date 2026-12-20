@@ -3,9 +3,20 @@ import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { antigravity, type LoginProvider } from '../model-controls.js'
 
 export async function createRuntime(signal?: AbortSignal, refreshOnCreate = true): Promise<ModelRuntime> {
-  // Only Pi's built-in model registry and credentials. No workspace/provider scripts.
+  // Never read workspace models.json or run provider scripts. Login and account
+  // operations use only Pi's built-ins, not the desktop's separate API keys.
   const { ModelRuntime } = await import('@earendil-works/pi-coding-agent')
-  return ModelRuntime.create({ modelsPath: null, allowModelNetwork: false, signal, refreshOnCreate })
+  const runtime = await ModelRuntime.create({
+    modelsPath: null,
+    allowModelNetwork: false,
+    signal,
+    refreshOnCreate,
+  })
+  if (refreshOnCreate && process.versions.electron) {
+    const { desktopApis } = await import('./api.js')
+    await (await desktopApis()).register(runtime, signal)
+  }
+  return runtime
 }
 
 interface Hooks {

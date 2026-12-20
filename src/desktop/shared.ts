@@ -9,7 +9,7 @@ import type { SkillInfo } from '../pi/skills.js'
 import type { QueueMessage } from './inbox.js'
 import type { ContinueOptions, ResumeOptions } from './thread.js'
 import type { ModelThinkingLevel } from '@earendil-works/pi-ai'
-import type { ModelControls } from '../model-controls.js'
+import type { ApiConnection, ApiInput, ModelControls } from '../model-controls.js'
 export type { QueueMessage, SkillInfo }
 export type Result = Awaited<ReturnType<typeof summary>> & {
   trend?: import('./trends.js').Trend
@@ -115,6 +115,9 @@ export interface Desktop {
   info(): Promise<SystemInfo>
   diagnose(browser: Preferences['browser'], video: boolean): Promise<Diagnostic[]>
   accounts(): Promise<Account[]>
+  apiConnections(): Promise<ApiConnection[]>
+  saveApi(input: ApiInput): Promise<ApiConnection>
+  removeApi(provider: string): Promise<boolean>
   logout(provider: Provider): Promise<boolean>
   models(): Promise<Model[]>
   testModel(selection: string): Promise<{ model: string; elapsed: number } | undefined>

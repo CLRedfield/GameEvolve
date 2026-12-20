@@ -24,8 +24,10 @@ import { optionalEntry, sourceFiles } from '../core/workspace.js'
 import type { Desktop, Provider, Job } from './shared.js'
 import { confirm, settingsIPC, notifyCompletion } from './settings-ipc.js'
 import { login } from '../pi/auth.js'
+import { desktopApis } from '../pi/api.js'
 import {
   antigravity,
+  isApiConnection,
   modelControlsSchema,
   modelKey,
   selectedFields,
@@ -37,6 +39,15 @@ const root = app.getAppPath()
 const preload = join(import.meta.dirname, 'preload.cjs')
 let cancel: AbortController | undefined
 let answer: ((text: string) => void) | undefined
+
+async function modelLabel(key: string) {
+  if (!key) return '自动选择的 OpenAI 订阅模型'
+  const { provider, model } = selectedFields(key)
+  if (!provider || !isApiConnection(provider)) return key
+  const api = (await (await desktopApis()).list()).find((c) => c.provider === provider && c.model === model)
+  if (!api) throw Error('这个 API 连接已更改或移除，请重新选择模型。')
+  return model + ' · ' + new URL(api.baseUrl).host + '（API 可能收费）'
+}
 
 async function signIn(win: BrowserWindow, provider: Provider) {
   if (cancel) throw Error('已在等待授权')
@@ -181,18 +192,26 @@ function start() {
     }
     check()
     const selection = modelControlsSchema.shape.selectedModel.parse(input)
-    const { listModels, probeSubscription } = await import('../pi/client.js')
+    const { listModels, probeModel } = await import('../pi/client.js')
     const model = (await listModels()).find(
-      (m) => m.vision && m.subscription && (selection ? m.provider + ':' + m.id === selection : m.automatic),
+      (m) =>
+        (m.vision || isApiConnection(m.provider)) &&
+        (selection ? m.provider + ':' + m.id === selection : m.automatic && m.subscription),
     )
-    if (!model) throw Error('此检测只使用已登录的订阅，不调用计费 API。')
+    if (!model) throw Error('模型不可用，请刷新列表后重新选择。')
+    const usage = !model.subscription
+      ? '将向所选 API 发送一次请求，服务商可能收费。'
+      : model.provider === antigravity
+        ? '使用一次 Antigravity 额度。'
+        : '使用一次订阅请求。'
     if (
       !(await confirm(
         win,
         '实测 ' + model.name + '？',
-        model.provider === antigravity
-          ? '向 Antigravity 发送一次内置算术题，检查结构化结果。使用 Google 账号额度，不发送项目、对话或技能，不生图。'
-          : '最多占用一次订阅请求。只发一道内置算术题，检查模型能否按要求调用工具，不读取项目、对话或技能，不生图。',
+        usage +
+          '只发一道算术题，检查' +
+          (model.vision ? '工具调用' : '文字回复') +
+          '。不发送项目、对话、技能或图片。',
         '开始检测',
       ))
     )
@@ -205,7 +224,7 @@ function start() {
         policies.parse({ ...store.data.prefs, maxCalls: 1 }),
         controller.signal,
         () => {},
-        (signal) => probeSubscription(model, signal),
+        (signal) => probeModel(model, signal),
       )
     } catch (error) {
       if (controller.signal.aborted) return
@@ -234,22 +253,23 @@ function start() {
   expose('lessons', async (id, input) => store.lessons(id, input))
   expose('draftSkill', async (text) => {
     if (store.data.prefs.localOnly || store.active) throw Error('请先结束当前任务并启用在线模型')
+    const selected = selectedFields(store.data.prefs.selectedModel)
+    const api = selected.provider && isApiConnection(selected.provider)
     if (
-      store.data.prefs.confirmPi &&
+      (api || store.data.prefs.confirmPi) &&
       !(await confirm(
         win,
-        '使用订阅模型起草技能？',
-        '只发送预览中的制作经验和要求，不发送项目文件。',
+        api ? '使用 ' + (await modelLabel(modelKey(selected))) + ' 起草技能？' : '使用订阅模型起草技能？',
+        '只发送预览中的文字，不发送项目文件。',
         '起草',
       ))
     )
       throw Error('已取消')
-    const selected = selectedFields(store.data.prefs.selectedModel)
     return (await import('../pi/author.js')).draftSkill(
       text,
       join(root, 'skills'),
       undefined,
-      selected.provider === antigravity ? selected.model : undefined,
+      selected.provider === antigravity || api ? selected : undefined,
     )
   })
   expose('installSkill', async (input) => {
@@ -413,7 +433,7 @@ function start() {
     }
     if (task.mode === 'pi' && !store.data.prefs.localOnly && store.data.prefs.confirmPi) {
       const model =
-        (task.provider ? task.provider + ' / ' + task.model : 'Pi 自动选择的订阅视觉模型') +
+        (await modelLabel(modelKey(task))) +
         '（思考：' +
         thinkingLabels[task.thinking ?? store.data.prefs.thinking] +
         '）'
@@ -485,7 +505,7 @@ function start() {
       win,
       queued ? '允许这条消息排队续跑？' : '向当前 Pi 任务发送消息？',
       '模型：' +
-        (model || 'Pi 自动选择的订阅视觉模型') +
+        (await modelLabel(model)) +
         ' · 思考：' +
         thinkingLabels[controls?.thinking ?? task.thinking ?? 'auto'] +
         (queued

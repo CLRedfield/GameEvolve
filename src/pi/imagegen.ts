@@ -2,10 +2,12 @@ import type { Api, ImageContent, Model } from '@earendil-works/pi-ai'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { z } from 'zod'
 import { selectModel, type PiOptions } from './client.js'
+import { isApiConnection } from '../model-controls.js'
+import { apiFetch } from './api.js'
 
 export const toolId = 'image_generation'
 const compatible = (m: Model<Api>) =>
-  ['openai', 'openai-codex'].includes(m.provider) &&
+  (['openai', 'openai-codex'].includes(m.provider) || isApiConnection(m.provider)) &&
   ['openai-responses', 'openai-codex-responses'].includes(m.api) &&
   m.input.includes('image')
 
@@ -21,7 +23,9 @@ export function imageTools(runtime: ModelRuntime) {
   return Array.from(providers, (provider) => ({
     provider,
     id: toolId,
-    name: 'ImageGen · 随账号权限',
+    name: isApiConnection(provider)
+      ? 'ImageGen · ' + runtime.getModels(provider)[0].name
+      : 'ImageGen · 随账号权限',
     subscription: runtime.isUsingSubscription(provider),
   }))
 }
@@ -96,6 +100,7 @@ export async function generateWithPi(
     {
       signal,
       transport: 'sse',
+      ...(isApiConnection(host.provider) && { fetch: apiFetch }),
       maxRetries: 0,
       onPayload(body) {
         if (!body || typeof body !== 'object') throw Error('不支持的图像请求')

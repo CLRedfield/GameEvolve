@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CLRedfield/GameEvolve/releases/latest"><strong>下载 Windows x64 便携版</strong></a>
+  <a href="https://github.com/CLRedfield/GameEvolve/releases/download/v1.8.0/GameEvolve-1.8.0-win-x64.zip"><strong>下载 GameEvolve 1.8.0 · Windows x64 便携版</strong></a>
   &nbsp; · &nbsp; <a href="#第一次运行">快速上手</a>
   &nbsp; · &nbsp; <a href="docs/guide.md">使用手册</a>
   &nbsp; · &nbsp; <a href="docs/guide.md#源码与命令行">源码与 CLI</a>
@@ -24,7 +24,7 @@
 
 ## 第一次运行
 
-1. **解压启动。** 下载 [GameEvolve 1.7.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v1.7.0/GameEvolve-1.7.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`，无需安装 Node.js。请确保 **D 盘可写**，程序会把会话和实验结果保存在 `D:\GameEvolve`。
+1. **解压启动。** 下载 [GameEvolve 1.8.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v1.8.0/GameEvolve-1.8.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`（请保留旁边的 `app` 文件夹），无需安装 Node.js。请确保 **D 盘可写**，程序会把会话和实验结果保存在 `D:\GameEvolve`。
 2. **选择项目。** 点输入框下方的「选择项目」，打开你信任的游戏目录。
 
    | 游戏类型 | 选择哪个目录 | 本机需要 |
@@ -40,7 +40,7 @@
 
 ## 用一句话交代改动和验收条件
 
-在「设置 → 模型与账号」连接模型，选好项目，把工作方式切回「自动」。告诉助手**改哪里、什么不能变、改完怎么验证**。例如：
+在「设置 → 模型与账号」登录订阅，或点「[添加 API](docs/guide.md#使用-api)」填写接口地址、模型 ID 和 API Key。选好项目，把工作方式切回「自动」。告诉助手**改哪里、什么不能变、改完怎么验证**。例如：
 
 > 把主菜单「开始航行」的字号调到 32 px，保留原来的配色。改完点一次，确认能进入第一关「穿过浅滩」。
 

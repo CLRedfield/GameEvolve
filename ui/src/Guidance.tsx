@@ -27,6 +27,7 @@ import {
   strategyName,
   controlsFor,
   controlsError,
+  selectable,
   ImageMode,
   ArtReview,
 } from './ModelControls.js'
@@ -156,6 +157,7 @@ export function Guidance({
   const [error, fail] = useState('')
   const [busy, lock] = useState(false)
   const attachments = useImages(!live && mode !== 'local' && !prefs.localOnly, job.id, busy || blocked)
+  const textChat = !live && mode === 'chat' && !attachments.pending
   const [kind, choose] = useState<Note['kind']>('steer')
   const [collapsed, collapse] = useState(false)
   const pending = (job.messages ?? []).filter((note) => note.state === 'pending')
@@ -242,12 +244,12 @@ export function Guidance({
     if (draft.text.length > maxLength)
       return fail('当前任务的引导和排队消息最多 ' + maxLength + ' 字。也可以等任务结束后再发。')
     if (!live && mode !== 'local' && studio.compose(text, detached ? undefined : job)) return
-    if (!live && mode !== 'local' && !models.some((m) => m.vision)) return settings()
+    if (!live && mode !== 'local' && !models.some(selectable)) return settings()
     await perform(async () => {
       if (!planning && !live && mode === 'pi' && draft.design === 'reset' && !rounds)
         throw Error('重新定稿需要至少 1 轮，请调整轮数，或在项目设计中撤销待应用设置。')
       if (live ? queued : mode !== 'local') {
-        const invalid = controlsError(controls, models)
+        const invalid = controlsError(controls, models, textChat)
         if (invalid) throw Error(invalid)
       }
       if (live) {
@@ -629,6 +631,7 @@ export function Guidance({
                   {mode !== 'local' && !prefs.localOnly && (
                     <ModelControls
                       connect={settings}
+                      textChat={textChat}
                       models={models}
                       value={controls}
                       set={(controls) => write({ controls })}

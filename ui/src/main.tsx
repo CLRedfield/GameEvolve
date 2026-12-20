@@ -1,5 +1,5 @@
 import { requestLimit } from '../../src/messages.js'
-import { controlsFor } from './ModelControls.js'
+import { controlsFor, selectable } from './ModelControls.js'
 import { z } from 'zod'
 import { skillOptionsSchema } from '../../src/skill-options.js'
 import { strategySchema } from '../../src/agent/contracts.js'
@@ -343,7 +343,7 @@ function App() {
       return next
     })
   }
-  const connected = models.some((m) => m.vision)
+  const connected = models.some(selectable)
   const refresh = useCallback(async () => {
     try {
       load(await api.models())
@@ -773,14 +773,14 @@ function App() {
                 </span>
                 <div>
                   <strong>
-                    {prefs.localOnly ? '仅本地模式' : connected ? '已配置模型' : '连接模型账号'}
+                    {prefs.localOnly ? '仅本地模式' : connected ? '已配置模型' : '连接模型'}
                   </strong>
                   <small>
                     {prefs.localOnly
                       ? '已禁用在线任务'
                       : connected
-                        ? models.filter((m) => m.vision).length + ' 个视觉模型'
-                        : '管理模型与账号'}
+                        ? models.filter(selectable).length + ' 个可选模型'
+                        : '添加 API 或登录账号'}
                   </small>
                 </div>
                 {connected ? <ChevronRight /> : <ArrowUpRight />}

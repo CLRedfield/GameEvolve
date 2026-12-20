@@ -5,7 +5,8 @@ import { preferencesSchema, validatePrefs } from './preferences.js'
 import type { Desktop, Job } from './shared.js'
 import type { Store } from './store.js'
 import { portableOptions } from '../skill-options.js'
-import { antigravity, loginProviders } from '../model-controls.js'
+import { antigravity, isApiConnection, loginProviders } from '../model-controls.js'
+import { desktopApis } from '../pi/api.js'
 import { inspectEnvironment, exportSettings, importSettings } from './utilities.js'
 
 type Expose = <K extends Exclude<keyof Desktop, 'authEvent' | 'track' | 'progress'>>(
@@ -35,7 +36,7 @@ export function settingsIPC(
 ) {
   const userData = storage!.root
   expose('preferences', async (prefs) => {
-    if (prefs.localOnly && authBusy()) throw Error('请先完成或取消 Pi 授权。')
+    if (prefs.localOnly && authBusy()) throw Error('请先完成或取消登录和模型检测。')
     store.preferences(prefs)
     applyTheme()
   })
@@ -62,6 +63,10 @@ export function settingsIPC(
     imported.skillOptions = portableOptions(imported.skillOptions, skillOptions)
     return {
       ...imported,
+      // A portable profile cannot select a locally stored API key.
+      selectedModel: isApiConnection(imported.selectedModel.split(':')[0])
+        ? store.data.prefs.selectedModel
+        : imported.selectedModel,
       extraSkills,
       imageService,
       confirmImage,
@@ -135,6 +140,42 @@ export function settingsIPC(
     }
   })
   expose('accounts', async () => (await import('../pi/accounts.js')).getAccounts())
+  expose('apiConnections', async () => (await desktopApis()).list())
+  let updatingApi = false
+  const updateApi = async <T>(action: () => Promise<T>) => {
+    if (store.active || authBusy() || updatingApi) throw Error('请等当前任务或账号操作结束。')
+    updatingApi = true
+    try {
+      return await action()
+    } finally {
+      updatingApi = false
+    }
+  }
+  expose('saveApi', (input) =>
+    updateApi(async () => {
+      if (store.data.prefs.localOnly) throw Error('请先关闭「仅本地模式」并保存。')
+      return (await desktopApis()).save(input)
+    }),
+  )
+  expose('removeApi', (provider) =>
+    updateApi(async () => {
+      const apis = await desktopApis()
+      const item = (await apis.list()).find((c) => c.provider === provider)
+      if (!item) throw Error('未找到这个 API 连接。')
+      if (
+        !(await confirm(
+          win,
+          '移除 ' + item.model + '？',
+          '将删除本机保存的连接和密钥，不会注销服务商的密钥。使用此连接的会话需要重新选择模型。',
+          '移除连接',
+        ))
+      )
+        return false
+      if (store.active || authBusy()) throw Error('请等当前任务或账号操作结束。')
+      await apis.remove(provider)
+      return true
+    }),
+  )
   expose('logout', async (provider) => {
     if (!loginProviders.includes(provider)) throw Error('未知身份。')
     const google = provider === antigravity

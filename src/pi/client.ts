@@ -15,9 +15,16 @@ import {
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { z } from 'zod'
 import { createRuntime } from './auth.js'
+import { apiFetch } from './api.js'
 import type { SkillRegistry } from './skills.js'
 import type { Dependencies } from '../core/contracts.js'
-import { antigravity, automaticThinking, thinkingLabels, type Thinking } from '../model-controls.js'
+import {
+  antigravity,
+  automaticThinking,
+  isApiConnection,
+  thinkingLabels,
+  type Thinking,
+} from '../model-controls.js'
 import { antigravityModels } from './antigravity.js'
 import { antigravityStream } from './antigravity-stream.js'
 
@@ -64,12 +71,11 @@ const openAI = ['openai-codex', 'openai']
 // responses sometimes echo parts of the request or credentials in errors.
 function providerError(message: string) {
   if (/\b(401|403)\b|unauthenticated|unauthorized|authenticat|invalid.api.key|token.+expired/i.test(message))
-    return new ModelFailure(
-      'denied',
-      '当前模型的登录已失效或没有访问权限。请到「模型与账号」重新登录或切换模型。',
-    )
+    return new ModelFailure('denied', '模型拒绝了请求。请检查 API 密钥和模型权限，或重新登录订阅账号。')
   if (/\b429\b|rate.limit|usage.limit|quota|insufficient.credits/i.test(message))
     return new ModelFailure('denied', '这个模型的请求或用量已到上限。请稍后继续，或切换可用模型。')
+  if (/\b404\b|model.not.found|unknown.model/i.test(message))
+    return new ModelFailure('other', '找不到接口或模型，请核对 API 地址、接口类型和模型 ID。')
   if (
     /context length|context.window|too many tokens|context_length|request (?:entity )?too large|\b413\b/i.test(
       message,
@@ -81,6 +87,8 @@ function providerError(message: string) {
     )
   if (/timeout|timed out|ETIMEDOUT/i.test(message))
     return new ModelFailure('transient', '模型服务响应超时，请稍后重试或降低思考强度。')
+  if (/\b(400|422)\b|unsupported.*tool/i.test(message))
+    return new ModelFailure('other', '模型不接受这次请求。请检查接口类型及模型是否支持图片和工具调用。')
   if (
     /network|fetch failed|ECONNRESET|socket|EAI_AGAIN|terminated|stream.+(?:closed|end|interrupt)|\b(?:408|500|502|503|504|529)\b/i.test(
       message,
@@ -148,9 +156,12 @@ function autoEligible(runtime: Catalog, model: Model<Api>) {
   )
 }
 
-// The settings dialog requests explicit consent for one synthetic tool call.
+// The settings dialog requests explicit consent for one synthetic request.
 // Never accept prompt text, files, or an API key from this IPC operation.
-export async function probeSubscription(model: { provider: string; id: string }, signal: AbortSignal) {
+export async function probeModel(
+  model: { provider: string; id: string; subscription: boolean; vision: boolean },
+  signal: AbortSignal,
+) {
   if (session.getStore()?.remaining?.() !== 1) throw Error('检测需要独立的单次调用额度。')
   const started = performance.now()
   const timeout = new AbortController()
@@ -162,19 +173,31 @@ export async function probeSubscription(model: { provider: string; id: string },
     const ask = createClient({
       provider: model.provider,
       model: model.id,
-      subscriptionOnly: true,
+      subscriptionOnly: model.subscription,
       skillsRoot: '',
       imageMode: 'off',
       timeout: 45,
       signal: AbortSignal.any([signal, timeout.signal]),
     })
-    const result = await ask(
-      z.strictObject({ sum: z.number() }),
-      '仅做工具连通性检测。请相加 a 和 b，将数值用 submit_result 的 sum 字段提交一次。',
-      { a: 17, b: 6 },
-      [],
-    )
-    if (result.sum !== 23) throw Error('已收到回复，但模型没有按要求返回正确的工具结果。')
+    if (model.vision) {
+      const result = await ask(
+        z.strictObject({ sum: z.number() }),
+        '仅做工具连通性检测。请相加 a 和 b，将数值用 submit_result 的 sum 字段提交一次。',
+        { a: 17, b: 6 },
+        [],
+      )
+      if (result.sum !== 23) throw Error('已收到回复，但模型没有返回正确的工具结果。')
+    } else {
+      const result = await ask(
+        z.strictObject({ answer: z.string() }),
+        '只回答数字。',
+        { question: '17 + 6 等于多少？只回复数字。' },
+        [],
+        undefined,
+        'answer',
+      )
+      if (result.answer.trim() !== '23') throw Error('已收到回复，但回答与预期不符。')
+    }
     return { model: model.id, elapsed: Math.round(performance.now() - started) }
   } finally {
     clearTimeout(timer)
@@ -184,19 +207,20 @@ export async function probeSubscription(model: { provider: string; id: string },
 export function selectModel(
   runtime: Catalog,
   options: Pick<PiOptions, 'provider' | 'model' | 'subscriptionOnly'>,
+  textChat = false,
 ) {
   // Never silently fall back from subscription OAuth to a metered API key.
   const chosen = available(runtime).find(
     (m) =>
-      m.input.includes('image') &&
+      (m.input.includes('image') || (textChat && isApiConnection(m.provider))) &&
       (options.provider ? options.provider === m.provider : autoEligible(runtime, m)) &&
       (!options.model || options.model === m.id),
   )
   if (!chosen)
     throw new Error(
       options.provider || options.model
-        ? '该模型未登录、不可用或不支持图像，请检查 Pi 模型列表。'
-        : '请先登录 ChatGPT，或手动选择已连接的 Gemini 等视觉模型。',
+        ? '模型不可用或不支持看图，请在「模型与账号」检查连接和模型用途。'
+        : '请登录 ChatGPT，或选择已连接的 API 或 Gemini 模型。',
     )
   if (options.subscriptionOnly && !runtime.isUsingSubscription(chosen.provider))
     throw Error('该账号已不再使用订阅，未切换到计费 API。请重新选择模型。')
@@ -259,7 +283,9 @@ export async function submit<T>(
   const replies: T[] = []
   // Only the planning and editing contexts get an allow-listed capability.
   // A fresh judge cannot discover skills or private file paths.
-  const skills = library && ('skill' in data || 'skills' in data) ? await library.catalog() : []
+  const chat = watch?.field === 'answer'
+  const plainChat = chat && isApiConnection(model.provider) && !model.input.includes('image')
+  const skills = !plainChat && library && ('skill' in data || 'skills' in data) ? await library.catalog() : []
   const available = skills.filter(
     (s) => !('skills' in data && data.skills && Object.hasOwn(data.skills, s.name)),
   )
@@ -283,7 +309,7 @@ export async function submit<T>(
     })
   }
   signal.throwIfAborted()
-  if (library?.resource && ('skill' in data || 'skills' in data)) {
+  if (!plainChat && library?.resource && ('skill' in data || 'skills' in data)) {
     const reference = z.strictObject({ name: z.string().max(64), path: z.string().max(240) })
     let bytes = 0,
       calls = 0
@@ -309,7 +335,6 @@ export async function submit<T>(
   }
   let turns = 0,
     corrections = 0
-  const chat = watch?.field === 'answer'
   const agent = new Agent({
     streamFn: (...args) => {
       signal.throwIfAborted()
@@ -332,20 +357,22 @@ export async function submit<T>(
           ? 'question 是当前用户的消息。请直接用自然语言回答，必要时使用 Markdown，不要输出 JSON 或工具名称。默认简体中文，用户要求其他语言时跟随。'
           : '必须且仅能调用一次 submit_result 提交结果。不附加解释；自由文本默认使用简体中文，面向用户的答复跟随用户语言。',
       ].join('\n'),
-      tools: [
-        ...tools,
-        {
-          name: 'submit_result',
-          label: '提交结果',
-          description: '按指定结构提交本次任务的最终结果。',
-          parameters,
-          async execute(_id, args) {
-            signal.throwIfAborted()
-            replies.push(schema.parse(args))
-            return { content: [{ type: 'text', text: '已收到' }], details: undefined, terminate: true }
-          },
-        },
-      ],
+      tools: plainChat
+        ? []
+        : [
+            ...tools,
+            {
+              name: 'submit_result',
+              label: '提交结果',
+              description: '按指定结构提交本次任务的最终结果。',
+              parameters,
+              async execute(_id, args) {
+                signal.throwIfAborted()
+                replies.push(schema.parse(args))
+                return { content: [{ type: 'text', text: '已收到' }], details: undefined, terminate: true }
+              },
+            },
+          ],
     },
     // One correction is allowed after a rejected tool call; malformed output cannot loop indefinitely.
     finishTurn: ({ toolResults }) => {
@@ -446,7 +473,7 @@ export function createClient(options: PiOptions, library?: SkillRegistry, connec
             throw error
           }))
         }
-        const model = selectModel(catalog, selection)
+        const model = selectModel(catalog, selection, publicField === 'answer' && !paths.length)
         chosen = model
         const level = resolveThinking(model, options.thinking)
         if (model.provider === antigravity) google = antigravityStream(watch, level)
@@ -456,14 +483,19 @@ export function createClient(options: PiOptions, library?: SkillRegistry, connec
           options.log?.('思考强度 · ' + label)
           previous = label
         }
-        options.log?.(`Pi · ${model.provider}/${model.id} · ${paths.length} 张图`)
+        const target = isApiConnection(model.provider) ? model.name : model.provider + '/' + model.id
+        options.log?.('Pi · ' + target + ' · ' + paths.length + ' 张图')
         const images = await loadImages(paths, signal)
         inspectImages?.(images)
         return await submit(
           model,
           google?.stream ??
             ((current, context, settings) =>
-              runtime!.streamSimple(current, context, { ...settings, maxRetries: 0 })),
+              runtime!.streamSimple(current, context, {
+                ...settings,
+                maxRetries: 0,
+                ...(isApiConnection(model.provider) && { fetch: apiFetch, transport: 'sse' }),
+              })),
           signal,
           schema,
           instruction,

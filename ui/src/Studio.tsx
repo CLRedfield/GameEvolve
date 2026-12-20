@@ -327,7 +327,7 @@ export function Studio({
                 <small>
                   {prefs.localOnly
                     ? '本地模式可手写技能。'
-                    : '起草只把上方文字发给已登录的订阅模型。保存前可以检查和修改。'}
+                    : '只发送上方文字。使用自定义 API 前会先询问，生成后可再编辑。'}
                 </small>
                 <div className="row">
                   <button

@@ -76,6 +76,8 @@ test('仅导出偏好，导入不套用默认值，拒绝未知版本、超大�
   await exportSettings(win, defaults)
   const saved = JSON.parse(await readFile(path, 'utf8'))
   assert.deepEqual(saved, { app: 'GameEvolve', version: 1, preferences: defaults })
+  await exportSettings(win, { ...defaults, selectedModel: 'api-aabbcc123456:private-model' })
+  assert.equal(JSON.parse(await readFile(path, 'utf8')).preferences.selectedModel, '')
   await assert.rejects(exportSettings(win, { ...defaults, apiKey: 'private' }))
   await writeFile(path, JSON.stringify({ ...saved, preferences: { theme: 'dark' } }))
   assert.deepEqual(await importSettings(win), { theme: 'dark' })

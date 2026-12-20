@@ -1,10 +1,22 @@
 // Build a portable Electron directory from the existing lockfile and installed runtime.
 // Electron's own loader installs its runtime when absent. Releases are never reused.
 import { windowsHome, inside, plainPath } from '../dist/src/storage/layout.js'
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants, lstatSync } from 'node:fs'
-import { access, copyFile, cp, mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import {
+  access,
+  copyFile,
+  cp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rmdir,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 import { Data, NtExecutable, NtExecutableResource, Resource } from 'resedit'
@@ -13,6 +25,8 @@ const root = resolve(import.meta.dirname, '..')
 const runtime = join(root, 'node_modules/electron/dist')
 const playwright = join(root, 'node_modules/playwright-core')
 const sources = ['dist/src', 'dist/ui', 'resources', 'skills', 'package.json']
+const { productName, version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+const compiler = join(process.env.SystemRoot ?? 'C:\\Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
 
 function destination() {
   const { values } = parseArgs({ options: { out: { type: 'string' } } })
@@ -73,17 +87,36 @@ async function dependencies() {
   return modules
 }
 
+// Limit pruning to installed dependencies. Keep project assets (including
+// Markdown skills and the Unity probe), legal notices and lazy SDK adapters.
+function runtimeDependency(file) {
+  if (/(?:license|licence|notice|copyright)/i.test(file)) return true
+  if (/\.(?:[cm]?ts|map|tsbuildinfo|scss)$/i.test(file)) return false
+  if (/(?:^|\/)(?:__tests__|tests|examples|docs|dist-types|\.github)(?:\/|$)/.test(file)) return false
+  if (/(?:^|\/)(?:changelog|contributing|history)\.md$/i.test(file)) return false
+  // GameEvolve calls transpileModule, not tsc or the language server.
+  if (file.startsWith('typescript/lib/')) return file === 'typescript/lib/typescript.js'
+  // The desktop uses Pi as a library, not its bundled CLI, and Playwright
+  // for browser control, not its test runner or interactive trace viewer.
+  if (file.startsWith('@earendil-works/pi-coding-agent/dist/bundle/')) return false
+  if (file.startsWith('@agentclientprotocol/sdk/schema/')) return false
+  if (file.startsWith('playwright/lib/') || file.startsWith('playwright-core/lib/vite/')) return false
+  if (file.startsWith('@google/genai/dist/') && !file.startsWith('@google/genai/dist/node')) return false
+  return true
+}
+
 const copyOptions = {
   recursive: true,
   force: false,
   errorOnExist: true,
   filter(path) {
-    // Nested packages are copied separately using each precise lockfile path.
     if (
       basename(path) === 'node_modules' ||
-      path === join(playwright, '.local-browsers') ||
       path === join(runtime, 'resources/default_app.asar') ||
-      path === join(runtime, 'electron.exe')
+      path === join(runtime, 'electron.exe') ||
+      path === join(runtime, 'version') ||
+      (dirname(path) === join(runtime, 'locales') &&
+        !['en-US.pak', 'zh-CN.pak', 'zh-TW.pak'].includes(basename(path)))
     )
       return false
     if (lstatSync(path).isSymbolicLink()) throw new Error('不打包符号链接：' + path)
@@ -91,9 +124,27 @@ const copyOptions = {
   },
 }
 
+// Walk each lockfile package separately. Create a directory only if a file
+// below it ships, so removed type trees don't leave empty folders.
+async function copyDependency(dir, app) {
+  let created = false
+  for (const entry of await readdir(join(root, dir), { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === '.local-browsers') continue
+    const file = dir + '/' + entry.name
+    if (entry.isSymbolicLink()) throw new Error('不打包符号链接：' + file)
+    if (entry.isDirectory()) {
+      await copyDependency(file, app)
+    } else if (entry.isFile() && runtimeDependency(file.slice('node_modules/'.length))) {
+      if (!created) await mkdir(join(app, dir), { recursive: true })
+      created = true
+      await copyFile(join(root, file), join(app, file), constants.COPYFILE_EXCL)
+    }
+  }
+}
+
 // Explorer reads the executable's resource table, not BrowserWindow.icon.
 // Only write the new distribution; never modify the installed Electron runtime.
-async function writeLauncher(destination) {
+async function writeRuntime(destination) {
   const exe = NtExecutable.from(await readFile(join(runtime, 'electron.exe')))
   const resources = NtExecutableResource.from(exe)
   const icons = Data.IconFile.from(await readFile(join(root, 'resources/mark.ico'))).icons
@@ -110,7 +161,6 @@ async function writeLauncher(destination) {
     )
   }
   // Make Explorer show the shipped app and version, rather than Electron's.
-  const { productName, version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   for (const info of Resource.VersionInfo.fromEntries(resources.entries)) {
     info.setFileVersion(version + '.0')
     info.setProductVersion(version + '.0')
@@ -130,9 +180,48 @@ async function writeLauncher(destination) {
   await writeFile(destination, new Uint8Array(exe.generate()), { flag: 'wx' })
 }
 
+// Keep Electron's DLLs, ICU data, locales and resources together. Only a small
+// windowless entry point lives at the root; it works from any working directory.
+async function writeLauncher(destination) {
+  const temp = join(tmpdir(), 'codex-' + randomUUID())
+  await mkdir(temp)
+  const metadata = join(temp, 'version.cs')
+  try {
+    await writeFile(
+      metadata,
+      `using System.Reflection;
+[assembly: AssemblyProduct("${productName}")]
+[assembly: AssemblyTitle("${productName} ${version}")]
+[assembly: AssemblyVersion("${version}.0")]`,
+      { flag: 'wx' },
+    )
+    execFileSync(
+      compiler,
+      [
+        '/nologo',
+        '/target:winexe',
+        '/platform:x64',
+        '/optimize+',
+        '/codepage:65001',
+        '/win32icon:' + join(root, 'resources/mark.ico'),
+        '/out:' + destination,
+        join(root, 'scripts/launcher.cs'),
+        metadata,
+      ],
+      { windowsHide: true, stdio: 'inherit' },
+    )
+  } finally {
+    await unlink(metadata).catch((e) => {
+      if (e.code !== 'ENOENT') throw e
+    })
+    await rmdir(temp)
+  }
+}
+
 async function build() {
   if (process.platform !== 'win32') throw new Error('请在 Windows 上使用本机 Electron 运行时打包')
   const output = destination()
+  await access(compiler)
   const modules = await dependencies()
   // Electron 45 defers the official binary installation until first import.
   if (!lstatSync(join(runtime, 'electron.exe'), { throwIfNoEntry: false })) await import('electron')
@@ -157,8 +246,10 @@ async function build() {
   await mkdir(target) // Exclusive: no merging, overwriting or clearing old versions.
   console.log('打包目录：' + target)
   // cp(..., {errorOnExist:true}) can reject even an existing empty directory.
-  for (const file of await readdir(runtime)) await cp(join(runtime, file), join(target, file), copyOptions)
-  const app = join(target, 'resources/app')
+  const bundle = join(target, 'app')
+  await mkdir(bundle)
+  for (const file of await readdir(runtime)) await cp(join(runtime, file), join(bundle, file), copyOptions)
+  const app = join(bundle, 'resources/app')
   for (const path of sources) await cp(join(root, path), join(app, path), copyOptions)
   const recorder = join(app, 'browsers', media.folder)
   await mkdir(recorder, { recursive: true })
@@ -172,12 +263,12 @@ async function build() {
     const queue = levels.get(depth).values()
     await Promise.all(
       Array.from({ length: 8 }, async () => {
-        for (const path of queue) await cp(join(root, path), join(app, path), copyOptions)
+        for (const path of queue) await copyDependency(path, app)
       }),
     )
   }
   // Vite bundles these libraries into the renderer; retain their licenses without dev trees.
-  const notices = join(target, 'resources/licenses')
+  const notices = join(bundle, 'resources/licenses')
   await mkdir(notices, { recursive: true })
   for (const name of ['react', 'react-dom', 'scheduler', 'lucide-react']) {
     await copyFile(
@@ -187,6 +278,7 @@ async function build() {
     )
   }
   const exe = join(target, 'GameEvolve.exe')
+  await writeRuntime(join(bundle, 'GameEvolve.exe'))
   await writeLauncher(exe)
   console.log(`已打包 ${modules.length} 个运行时依赖：${exe}`)
 }

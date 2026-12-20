@@ -16,6 +16,7 @@ import {
   PlayControl,
   controlsFor,
   controlsError,
+  selectable,
   ImageMode,
   ArtReview,
 } from './ModelControls.js'
@@ -147,7 +148,8 @@ export function Compose({
     pi && !t.site && !planning && !review && !t.config && (!t.strategy || t.strategy === 'auto')
   const discussing = chat || autoChat
   const attachments = useImages(pi, parent ?? 'new', busy)
-  const connected = models.some((m) => m.vision)
+  const connected = models.some(selectable)
+  const textChat = !!discussing && !attachments.pending
   const mode: SendMode = chat ? 'chat' : planning ? 'plan' : review ? 'review' : t.mode
   const localScan = !pi && !init && !hasConfig
   const changeMode = (next: SendMode) => {
@@ -214,11 +216,11 @@ export function Compose({
       alert('重新定稿需要至少 1 轮，请调整轮数后发送。')
       return
     }
-    if (pi && !models.some((m) => m.vision)) {
+    if (pi && !connected) {
       settings()
       return
     }
-    const invalid = pi && controlsError(controls, models)
+    const invalid = pi && controlsError(controls, models, textChat)
     if (invalid) {
       alert(invalid)
       return
@@ -314,7 +316,7 @@ export function Compose({
         : !pi
           ? '开始本地检查'
           : !connected
-            ? '登录模型'
+            ? '连接模型'
             : discussing
               ? '发送问题'
               : planning
@@ -511,6 +513,7 @@ export function Compose({
             <div className="grow" />
             {pi && (
               <ModelControls
+                textChat={textChat}
                 models={models}
                 connect={settings}
                 value={controls}
@@ -882,7 +885,7 @@ export function Compose({
                               (imageMode === 'always'
                                 ? '无合格示意图时只诊断，不试改。'
                                 : '美术大改先有合格稿再实现。沿用已有稿；局部工作按需出图。')
-                            : '未发现候选通道。可登录 Pi，或载入已有参考图。'}
+                            : '没有可用的生图模型。可在设置中连接，或使用已有参考图。'}
                         </small>
                       </>
                     )}

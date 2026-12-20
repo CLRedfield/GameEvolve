@@ -26,8 +26,8 @@ export function ParameterControl({
   const current = choices.find((c) => c.value === selectedParameter(skill, parameter, value))
   const defaultLabel = choices.find((c) => c.value === parameter.default)?.label
   const auto = choices.some((c) => c.offersEntry)
-    ? '由 Agent 依据实机和目标选择布局幅度，画风和代码策略独立。'
-    : '由 Agent 按需使用技能，未指定时采用「' + defaultLabel + '」。'
+    ? '根据游戏画面和本次要求决定改动范围。'
+    : '未指定时使用「' + defaultLabel + '」。'
   const hint = current?.description ?? auto
   const select = (id: string) => {
     const next = { ...value, [skill]: { ...value[skill] } }

@@ -3,6 +3,7 @@ import { ArrowUpRight, LoaderCircle, RefreshCw } from 'lucide-react'
 import type { Account, Provider, ImageModel } from '../../../src/desktop/shared.js'
 import { api, message, type Model } from '../common.js'
 import type { Change, Item } from './controls.js'
+import { useApiConnections, type ApiChanged } from './ApiConnections.js'
 import { ImageService } from '../ImageService.js'
 import { ModelOptions, ThinkingOptions, chosenModel, changeModel } from '../ModelControls.js'
 import { antigravity, type Thinking } from '../../../src/model-controls.js'
@@ -15,6 +16,7 @@ type Props = {
   thinking: Thinking
   imageService: string
   change: Change
+  onApiChange: ApiChanged
   offline: boolean
   error: string
   busy: boolean
@@ -26,13 +28,14 @@ export function useAccounts({
   thinking,
   imageService,
   change,
+  onApiChange,
   offline,
   error,
   busy,
 }: Props) {
   const [accounts, list] = useState<Account[]>([])
   const [images, showImages] = useState<ImageModel[]>([])
-  const [pending, wait] = useState<Provider | 'refresh' | 'probe' | null>(null)
+  const [pending, wait] = useState<Provider | 'refresh' | 'probe' | 'api' | null>(null)
   const [probe, say] = useState('')
   const [notice, setNotice] = useState('')
   const [manual, setManual] = useState(false)
@@ -43,15 +46,15 @@ export function useAccounts({
   useEffect(() => say(''), [selected, offline])
   async function testModel() {
     wait('probe')
-    say('等待确认或模型响应…')
+    say('等待确认或模型回复…')
     try {
       const result = await api.testModel(selected)
       say(
         result
-          ? result.model +
-              ' 在 ' +
+          ? (model?.vision ? '工具调用正常，未测试看图或生图。' : '文字回复正常。') +
+              '用时 ' +
               (result.elapsed / 1000).toFixed(1) +
-              ' 秒内返回了正确的结构化结果。未测试游戏或生图。'
+              ' 秒。'
           : '',
       )
     } catch (e) {
@@ -66,9 +69,20 @@ export function useAccounts({
     showImages(options.status === 'fulfilled' ? options.value : [])
     ready(true)
     if (items.status === 'rejected') throw items.reason
-    if (options.status === 'rejected') throw Error('生图通道暂时无法读取。仍可使用可用的对话模型。')
+    if (options.status === 'rejected') throw Error('暂时无法读取生图模型，不影响聊天。')
   }
+  const connections = useApiConnections({
+    refresh: async () => {
+      say('')
+      await Promise.all([refresh(), update().catch((e) => setNotice(message(e)))])
+    },
+    changed: onApiChange,
+    disabled: busy || !!pending,
+    offline,
+    pending: (value) => wait(value ? 'api' : null),
+  })
   useEffect(() => {
+    void connections.load()
     void update().catch((e) => setNotice(message(e)))
     return api.authEvent((m, manual) => {
       setNotice(m)
@@ -84,25 +98,19 @@ export function useAccounts({
         if (logout) {
           if (!(await api.logout(provider))) return
         } else {
-          setNotice(provider === antigravity ? '正在连接 Antigravity…' : '正在连接 Pi…')
+          setNotice(provider === antigravity ? '正在连接 Antigravity…' : '正在登录 ChatGPT…')
           await api.login(provider)
         }
       }
-      await Promise.all([update(), refresh()])
+      await Promise.all([update(), refresh(), connections.load()])
       if (provider === antigravity) {
         setNotice(
-          logout
-            ? '已断开 Antigravity，未退出 Google 账号。'
-            : '已更新 Gemini 模型。可在下方选择默认模型并保存，或在输入框单独切换。',
+          logout ? '已断开 Antigravity，未退出 Google 账号。' : '已连接。可在默认模型或输入框中选择 Gemini。',
         )
         return
       }
       setNotice(
-        provider === 'refresh'
-          ? '已重新读取本机模型。'
-          : logout
-            ? '已退出该提供方。'
-            : '已完成授权，请检查可用模型。',
+        provider === 'refresh' ? '已重新读取本机模型。' : logout ? '已退出登录。' : '已登录，可选择模型。',
       )
     } catch (e) {
       setNotice(message(e))
@@ -113,9 +121,58 @@ export function useAccounts({
     }
   }
   const rows: Item[] = [
+    connections.row,
     {
-      label: '模型账号',
-      note: 'ChatGPT 授权单独保存在 D 盘。Gemini 使用官方 CLI 当前账号的 Antigravity 额度（Google AI Pro / Ultra），不需要 API Key。',
+      label: '默认模型',
+      note: '新对话使用此模型。选「自动」时只用 OpenAI 订阅，不会切换到计费 API。',
+      stack: true,
+      keywords: '看图 视觉 GPT Gemini Google 模型选择 实测 连接 检测 订阅 API',
+      control: (
+        <div>
+          <div className="row models-line">
+            <select
+              aria-label="默认模型"
+              disabled={!!pending || offline}
+              value={selected}
+              onChange={(e) => {
+                const { selectedModel, thinking: next } = changeModel(models, e.target.value, thinking)
+                change({ selectedModel, thinking: next })
+              }}
+            >
+              <ModelOptions models={models} selected={selected} />
+            </select>
+            <button
+              className="subtle"
+              disabled={!!pending}
+              onClick={() => connect('refresh')}
+              title="刷新模型列表"
+            >
+              <RefreshCw className={pending === 'refresh' ? 'spin' : ''} />
+              刷新
+            </button>
+            {model && (
+              <button
+                className="subtle"
+                onClick={() => (pending === 'probe' ? api.respond(null) : testModel())}
+                disabled={offline || busy || (!!pending && pending !== 'probe')}
+                title={model.subscription ? '确认后发送一次检测请求' : '确认后发送一次 API 请求，可能收费'}
+              >
+                {pending === 'probe' ? '取消检测' : '实测模型'}
+              </button>
+            )}
+          </div>
+          {probe && (
+            <p role="status" className="notice">
+              {pending === 'probe' && <LoaderCircle className="spin" />}
+              {probe}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      label: '订阅账号',
+      note: 'ChatGPT 通过浏览器登录，Gemini 使用 Antigravity CLI 的账号额度。',
       stack: true,
       keywords: 'OpenAI ChatGPT Codex OAuth Google 谷歌 Gemini Antigravity Pro Ultra 套餐 登录 退出 刷新',
       control: (
@@ -133,9 +190,9 @@ export function useAccounts({
                       : !account
                         ? '暂时无法读取'
                         : account.subscription
-                          ? '已保存订阅登录'
+                          ? '已登录'
                           : account?.available
-                            ? '已配置其他凭据'
+                            ? '已配置 API 密钥'
                             : '未登录'}
                   </small>
                 </div>
@@ -233,7 +290,7 @@ export function useAccounts({
               </button>
             </form>
           )}
-          {pending && pending !== 'refresh' && pending !== 'probe' && (
+          {pending && pending !== 'refresh' && pending !== 'probe' && pending !== 'api' && (
             <button className="flat" onClick={() => api.respond(null)}>
               取消登录
             </button>
@@ -243,56 +300,8 @@ export function useAccounts({
       ),
     },
     {
-      label: '默认视觉模型',
-      note: '自动仅用 OpenAI 订阅。选 Gemini 即使用 Antigravity 额度，额度不足时不会改用 API。手动选择 API 模型可能另计费。',
-      stack: true,
-      keywords: '看图 GPT Gemini Google 模型选择 实测 连接 检测 订阅',
-      control: (
-        <div>
-          <div className="row models-line">
-            <select
-              aria-label="默认视觉模型"
-              disabled={pending === 'probe'}
-              value={selected}
-              onChange={(e) => {
-                const { selectedModel, thinking: next } = changeModel(models, e.target.value, thinking)
-                change({ selectedModel, thinking: next })
-              }}
-            >
-              <ModelOptions models={models} selected={selected} />
-            </select>
-            <button
-              className="subtle"
-              disabled={!!pending}
-              onClick={() => connect('refresh')}
-              title="刷新模型列表"
-            >
-              <RefreshCw className={pending === 'refresh' ? 'spin' : ''} />
-              刷新
-            </button>
-            {model?.subscription && (
-              <button
-                className="subtle"
-                onClick={() => (pending === 'probe' ? api.respond(null) : testModel())}
-                disabled={offline || busy || (!!pending && pending !== 'probe')}
-                title="使用一次订阅请求检测工具调用，确认后才发送"
-              >
-                {pending === 'probe' ? '取消检测' : '实测模型'}
-              </button>
-            )}
-          </div>
-          {probe && (
-            <p role="status" className="notice">
-              {pending === 'probe' && <LoaderCircle className="spin" />}
-              {probe}
-            </p>
-          )}
-        </div>
-      ),
-    },
-    {
       label: '默认思考强度',
-      note: '自动优先使用中档。更高档位可能增加耗时与用量。新任务使用这里的默认值；在已有会话的输入框可单独调整。',
+      note: '「自动」优先用中档。强度越高，通常等得越久，用量也越多。',
       keywords: '推理强度 reasoning 思考档位',
       control: (
         <select
@@ -306,11 +315,11 @@ export function useAccounts({
       ),
     },
     {
-      label: '示意图生成通道',
+      label: '生图模型',
       note:
         model?.provider === antigravity
-          ? 'Antigravity 支持看图，不提供示意图生成。可在「美术与技能」选择「不生成」，或单独指定生图通道。API 可能另计费。'
-          : '默认只尝试当前 OpenAI 订阅的 ImageGen，不自动切换付费 API。列出通道不代表账号一定有生图权限。生图确认在「美术与技能」中设置。',
+          ? 'Antigravity 只能看图。需要示意图时，请另选生图模型。'
+          : '默认只用当前 OpenAI 订阅。单独选择 API 可能收费，可在「美术与技能」开启逐张确认。',
       keywords: '生图 图像模型 ImageGen',
       stack: true,
       control: (
@@ -322,17 +331,16 @@ export function useAccounts({
             disabled={offline}
           />
           <small>
-            {offline
-              ? '仅本地'
-              : !loaded
-                ? '读取中…'
-                : images.length
-                  ? images.length + ' 个候选'
-                  : '暂无通道'}
+            {offline ? '仅本地' : !loaded ? '读取中…' : images.length ? images.length + ' 个可选' : '未配置'}
           </small>
         </div>
       ),
     },
   ]
-  return { rows, authPending: !!pending && pending !== 'refresh', testing: pending === 'probe' }
+  return {
+    rows,
+    authPending: !!pending && pending !== 'refresh',
+    testing: pending === 'probe',
+    updatingApi: pending === 'api',
+  }
 }

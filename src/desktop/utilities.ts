@@ -7,6 +7,7 @@ import { Browser, type Channel } from '../browser/index.js'
 import { writeAtomic } from '../core/workspace.js'
 import { validatePrefs } from './preferences.js'
 import { portableOptions } from '../skill-options.js'
+import { isApiConnection } from '../model-controls.js'
 import type { Diagnostic, StorageInfo } from './shared.js'
 
 async function probeBrowser(channel: Channel, video: boolean) {
@@ -22,7 +23,7 @@ async function probeBrowser(channel: Channel, video: boolean) {
 }
 
 async function probePi(): Promise<Diagnostic> {
-  const name = 'Pi 运行时'
+  const name = '模型组件'
   try {
     const [{ ModelRuntime }, { InMemoryCredentialStore }, { Agent }] = await Promise.all([
       import('@earendil-works/pi-coding-agent'),
@@ -37,7 +38,7 @@ async function probePi(): Promise<Diagnostic> {
       refreshOnCreate: false,
     })
     if (typeof Agent === 'function' && runtime.getModels().length)
-      return { name, ok: true, detail: '内置模型目录已加载。未联网或检查账号。' }
+      return { name, ok: true, detail: '内置模型列表读取正常。未联网检查账号。' }
   } catch {
     // Avoid exposing dependency traces or user paths to the renderer.
   }
@@ -51,7 +52,7 @@ async function resources(root: string, name: string, files: string[]): Promise<D
       if (!(await lstat(path)).isFile() || !(await readFile(path, 'utf8')).trim())
         return { name, ok: false, detail: file + ' 缺失或为空，请恢复应用资源。' }
     }
-    return { name, ok: true, detail: '随包资源可读。' }
+    return { name, ok: true, detail: '文件读取正常。' }
   } catch {
     return { name, ok: false, detail: '资源缺失或无法读取，请重新安装完整应用。' }
   }
@@ -124,6 +125,7 @@ export async function exportSettings(win: BrowserWindow, prefs: unknown): Promis
   preferences.extraSkills = []
   preferences.writeMode = 'isolate'
   preferences.imageService = ''
+  if (isApiConnection(preferences.selectedModel.split(':')[0])) preferences.selectedModel = ''
   const { dialog } = await import('electron')
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
     title: '导出偏好设置',

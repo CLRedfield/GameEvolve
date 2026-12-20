@@ -69,8 +69,8 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
     })
   const storage: Item[] = [
     {
-      label: '统一存储',
-      note: '游戏副本、版本、历史、技能和缓存统一写入这里。原工程不存放工作台数据。',
+      label: '数据目录',
+      note: '副本、历史记录、技能和缓存都保存在这里，不占用原工程目录。',
       keywords: '输出 保存 工作空间',
       stack: true,
       control: (
@@ -84,7 +84,7 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
       ),
     },
     {
-      label: '本机占用',
+      label: '空间和内存',
       stack: true,
       note: scan
         ? '合计 ' +
@@ -92,7 +92,7 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
           ' · 可用磁盘 ' +
           size(scan.available ?? 0) +
           (scan.partial ? ' · 部分目录未统计' : '')
-        : '按目录统计 D 盘占用，查看桌面进程和系统可用内存。',
+        : '查看各类文件占用的空间、应用内存和系统剩余内存。',
       control: (
         <div>
           {scan && (
@@ -123,7 +123,7 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
     },
     {
       label: '整理空间',
-      note: '归档可恢复的旧副本，清理过期复测附件。置顶、标记、原件与经验保留。整理全部时同时移除 Unity 缓存。',
+      note: '归档旧副本，删除过期的复测附件。原工程、收藏和经验会保留。选「全部项目」还会清空 Unity 缓存。',
       stack: true,
       control: (
         <div className="row wrap path-display">
@@ -185,7 +185,7 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
   const diagnostics: Item[] = [
     {
       label: '环境检测',
-      note: '用当前选中的浏览器检查回放、录像、Pi、技能与报告资源。不打开游戏或请求在线模型。',
+      note: '检查浏览器、录像和本地组件。不打开游戏，也不调用在线模型。',
       stack: true,
       keywords: '检查 诊断 FFmpeg 依赖',
       control: (
@@ -224,7 +224,7 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
     },
     {
       label: '迁移偏好设置',
-      note: '导出已保存的偏好，包含模型选择与美术指导，不包含凭据、目录或历史。导入后仍需保存才会生效。',
+      note: '导出已保存的设置，不包含账号、API 连接、目录和历史记录。导入后点「保存更改」才生效。',
       stack: true,
       keywords: '导入 导出 JSON 备份',
       control: (
@@ -258,16 +258,17 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
           {preview && (
             <div className="pref-import">
               <p>
-                将覆盖草稿中的{' '}
+                将更改{' '}
                 {
                   Object.keys(preview).filter(
                     (k) => p[k as keyof Preferences] !== preview[k as keyof Preferences],
                   ).length
                 }{' '}
-                项偏好，保留当前输出目录。
+                项设置，数据目录不变。
               </p>
               <small>
-                运行方式：{preview.mode} · 模型：{preview.selectedModel || '自动'} · 仅本地：
+                运行方式：{{ pi: '自动', local: '本地检查', init: '生成配置' }[preview.mode]} · 模型：
+                {preview.selectedModel || '自动'} · 仅本地：
                 {preview.localOnly ? '开' : '关'} · 发送前确认：{preview.confirmPi ? '开' : '关'}
                 {' · '}生图确认：{preview.confirmImage ? '每次询问' : '自动通过'}（沿用本机）
               </small>
@@ -277,10 +278,10 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
                   onClick={() => {
                     replace(preview)
                     review(undefined)
-                    report('已载入草稿，请核对各项偏好后保存。')
+                    report('已载入设置，请核对后保存。')
                   }}
                 >
-                  载入草稿
+                  载入设置
                 </button>
                 <button className="flat" onClick={() => review(undefined)}>
                   取消导入

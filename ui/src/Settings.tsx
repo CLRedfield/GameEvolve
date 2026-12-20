@@ -77,12 +77,37 @@ export function Settings({
   }
   const { toggle, select, number } = fields(p, change)
   const skills = useSkills(p, change)
-  const { rows, authPending, testing } = useAccounts({
+  const { rows, authPending, testing, updatingApi } = useAccounts({
     models,
     refresh,
     selected: p.selectedModel,
     thinking: p.thinking,
     imageService: p.imageService,
+    async onApiChange(oldProvider, connection) {
+      // Account actions take effect immediately, without committing any
+      // unrelated drafts that may be open in the rest of Settings.
+      const adjust = (prefs: Preferences) => {
+        const next = { ...prefs }
+        if (connection || (oldProvider && prefs.selectedModel.startsWith(oldProvider + ':'))) {
+          next.selectedModel = connection ? connection.provider + ':' + connection.model : ''
+          if (next.selectedModel !== prefs.selectedModel) next.thinking = 'auto'
+        }
+        if (
+          oldProvider &&
+          oldProvider !== connection?.provider &&
+          prefs.imageService.startsWith(oldProvider + ':')
+        )
+          next.imageService = ''
+        return next
+      }
+      const saved = adjust(state.prefs)
+      if (
+        saved.selectedModel !== state.prefs.selectedModel ||
+        saved.imageService !== state.prefs.imageService
+      )
+        await save(saved)
+      draft(adjust)
+    },
     change,
     offline: p.localOnly || state.prefs.localOnly,
     error,
@@ -102,23 +127,21 @@ export function Settings({
       id: 'general',
       label: '工作台',
       items: [
-        select('startup', '启动页面', '可以直接回到最近一次会话，不会自动发送消息或运行任务。', {
+        select('startup', '启动页面', '回到上次会话时，不会自动发送消息或继续任务。', {
           new: '新建对话',
           resume: '上次会话',
           project: '最近打开的项目',
           history: '运行历史',
         }),
-        select('submitKey', '发送消息', '使用中文输入法选词时不会误提交。', {
+        select('submitKey', '发送消息', '输入法选词时，按 Enter 不会发送。', {
           enter: 'Enter 发送',
           ctrl: 'Ctrl + Enter 发送',
         }),
-        toggle('suggestions', '显示快捷建议', '在输入框下方显示美术、玩法和反馈建议。'),
+        toggle('suggestions', '显示快捷建议', '在输入框下方列出常用的修改示例。'),
         select(
           'notifications',
           '桌面通知',
-          info?.notifications === false
-            ? '当前系统不支持桌面通知。'
-            : '仅在窗口处于后台时通知，不包含项目名和路径。',
+          info?.notifications === false ? '当前系统不支持桌面通知。' : '仅在后台通知，不显示项目名和路径。',
           { off: '关闭', all: '所有完成的任务', attention: '失败或未达标' },
           info?.notifications === false,
         ),
@@ -132,21 +155,28 @@ export function Settings({
         select(
           'mode',
           '默认运行方式',
-          p.localOnly ? '已启用仅本地模式。新对话默认改用本地检查。' : '适用于新建对话，可在任务中临时切换。',
+          p.localOnly ? '仅本地模式下，新对话从本地检查开始。' : '新对话的起始模式，可在输入框切换。',
           { pi: '自动', local: '本地检查', init: '生成配置' },
         ),
         select(
           'visualReview',
           '美术验收',
-          '先看实机版：复测操作和指标后把新版交给你判断。双盲评审：交换画面顺序，让模型独立比较两次。仅评审和自动写回始终使用双盲模式。',
+          '「先看实机版」由你判断画面好不好。「双盲评审」会调换新旧画面的顺序，让模型比较两次。仅评审和自动写回时固定用双盲。',
           { preview: '先看实机版', blind: '双盲评审' },
         ),
-        number('rounds', '最大迭代轮数', '0 仅评审，不提交候选。可设置 0–20 轮。', 0, 20, '轮'),
-        number('patience', '连续无改善时停止', '提前停止并保留最佳版本。载入配置时以项目为准。', 1, 10, '轮'),
+        number('rounds', '最大迭代轮数', '设为 0 时只评审，不改游戏。', 0, 20, '轮'),
+        number(
+          'patience',
+          '连续无改善时停止',
+          '连续几轮没有改善后，保留效果最好的一版。项目配置优先。',
+          1,
+          10,
+          '轮',
+        ),
         number(
           'budgetMinutes',
           '时间预算',
-          '到时停止模型请求，不打断正在进行的复测。等待你回答的时间不计入预算。留空不限。',
+          '到时不再请求模型，已开始的复测会跑完。等你回复的时间不算在内。',
           1,
           1440,
           '分钟',
@@ -154,7 +184,7 @@ export function Settings({
         number(
           'timeout',
           '无响应超时',
-          '模型有输出就重新计时。高、超高和最高思考首段分别可等 2、3、3 倍，最多 1 小时。生图仍按单次计时。',
+          '每次收到回复都会重新计时。首次等待时间在高档翻倍，超高和最高档为 3 倍，最长 1 小时。生图按每张计时。',
           1,
           3600,
           '秒',
@@ -167,19 +197,19 @@ export function Settings({
       items: [
         select(
           'imageMode',
-          '整屏示意图 · ImageGen',
-          '自动：美术大改先用 ImageGen 出稿并按稿复测，同方向复用。大改无合格稿时保留现场，不降级成无图改版。小改默认不出图。生图通道在「模型与账号」设置。',
+          '整屏示意图',
+          '自动模式下，小改通常不生图。大改先出设计稿，未通过检查就停在诊断这一步。生图模型在「模型与账号」里选。',
           strategies,
         ),
         toggle(
           'confirmImage',
           '每次生图前确认',
-          '默认自动生成首稿，再视需要修正一次或用订阅补全无字场景，合计最多两张。打开后逐张询问。手选计费通道可能产生费用。',
+          '每次任务最多生成两张。开启后，每张都要你同意才会生成。使用 API 可能收费。',
           p.localOnly,
         ),
         {
           label: '默认美术指导',
-          note: '用于首次 Pi 规划。项目已有风格卡时不覆盖，玩家反馈仍可单独填写。',
+          note: '第一次规划时使用，不会覆盖项目已有的风格设置。',
           stack: true,
           keywords: '风格 指令 提示词 风格卡',
           control: (
@@ -187,7 +217,7 @@ export function Settings({
               <textarea
                 aria-label="默认美术指导"
                 rows={4}
-                placeholder="例如：保留场景原有材质。交互状态除了颜色，还要用轮廓区分。特效不能遮住数值。"
+                placeholder="例如：保留木纹背景，选中的按钮加白边，特效别挡住分数。"
                 maxLength={2000}
                 value={p.artGuide}
                 onChange={(e) => change({ artGuide: e.target.value })}
@@ -196,12 +226,12 @@ export function Settings({
             </div>
           ),
         },
-        toggle('uiSkill', '小游戏 UI 设计', 'mini-game-design · 为界面布局、信息层级和示意图提供指导。'),
-        toggle('feedbackSkill', '战斗与操作反馈', 'combat-feedback · 约束响应时机、演出层级和反馈节奏。'),
-        toggle('vfxSkill', '精细特效制作', 'fine-vfx-production · 粒子、光效、材质与演出分层。'),
+        toggle('uiSkill', '小游戏 UI 设计', '调整按钮位置、文字大小和画面布局。'),
+        toggle('feedbackSkill', '战斗与操作反馈', '调整按键响应、命中提示和受击表现。'),
+        toggle('vfxSkill', '精细特效制作', '调整粒子、发光和材质效果。'),
         {
           label: '版本验收',
-          note: '保留改动前要实机复测。先看实机版由你判断观感；双盲评审还会交换顺序比较两次。关闭技能不会关闭验收。',
+          note: '即使关闭所有技能，保留改动前也要实际运行游戏并复测。',
           control: (
             <span className="fixed-rule">
               <Check />
@@ -216,14 +246,14 @@ export function Settings({
       id: 'browser',
       label: '浏览器与回放',
       items: [
-        select('browser', '测试浏览器', '可在「系统与诊断」验证浏览器和录制组件。', {
+        select('browser', '测试浏览器', '可在「系统与诊断」检查浏览器能否启动和录像。', {
           chrome: 'Google Chrome',
           msedge: 'Microsoft Edge',
           chromium: 'Playwright Chromium',
         }),
         {
           label: '默认入口',
-          note: '相对于游戏发布目录。已有配置优先。',
+          note: '填写相对路径，例如 index.html。项目配置优先。',
           control: (
             <input
               type="text"
@@ -236,19 +266,19 @@ export function Settings({
         },
         {
           label: '主视口',
-          note: '首次规划与生成配置时使用。',
+          note: '首次规划和生成配置时的浏览器窗口尺寸。',
           keywords: '尺寸 宽度 高度 分辨率 竖屏 横屏',
           stack: true,
           control: <Viewport prefs={p} change={change} />,
         },
-        toggle('smallScreen', '附加小屏复测', 'Pi 自动规划时，在 75% 尺寸下追加低动态对照。'),
-        toggle('reducedMotion', '主视口减少动态', '模拟游戏玩家的减少动态偏好。'),
-        toggle('muted', '浏览器静音', '控制实机回放时的音频输出，录像始终无音轨。'),
-        toggle('video', '录制实机视频', '保存 WebM 供人工复核。关闭后仍保留关键帧。'),
+        toggle('smallScreen', '小屏复测', '自动规划时，把窗口宽高缩到 75%，减少动画后再测一次。'),
+        toggle('reducedMotion', '减少游戏动画', '让游戏按系统的「减少动态效果」偏好运行。'),
+        toggle('muted', '浏览器静音', '回放时不播放声音。录像始终静音。'),
+        toggle('video', '录制实机视频', '保存 WebM 录像。关闭后仍会保存关键截图。'),
         number(
           'maxP95Ms',
           '帧间隔 P95 上限',
-          '超标会阻止晋级。包含采集开销，不代表真机帧率。留空不限。',
+          '超过上限就不保留新版。测量包含录制耗时，留空不限。',
           0.01,
           10000,
           '毫秒',
@@ -262,19 +292,19 @@ export function Settings({
         toggle(
           'learnFromRuns',
           '跨项目实测经验',
-          '在本机按引擎、问题和改动类别统计复测结果。关闭后停止积累和引用，可在「经验与技能」中清空。',
+          '在本机记录哪些改法通过了复测。关闭后不再记录或使用，已有统计可在「经验与技能」清空。',
         ),
-        toggle('localOnly', '仅本地模式', '不登录、不调用在线模型。可以直接检查首屏、按配置回放和生成配置。'),
+        toggle('localOnly', '仅本地模式', '停用在线模型和账号登录。仍可检查首屏、回放游戏和生成配置。'),
         toggle(
           'confirmPi',
           '发送给模型前确认',
-          '启动 Pi 任务和发送消息前确认数据范围和提供方。生图确认可在「美术与技能」单独设置。',
+          '发送前显示接收方和要发送的内容。生图确认在「美术与技能」里单独设置。',
           p.localOnly,
         ),
         select(
           'writeMode',
           '游戏文件写入方式',
-          '默认只改副本。验收通过后点「采纳并试玩」写入原工程，可撤销。自动写回需先授权当前工程，包含配套原画；发现外部修改就停止。',
+          '默认只改副本。手动采纳后可以撤销。自动写回需先授权，包含配套原画；原文件有其他改动时会停止。',
           {
             isolate: '只保留副本',
             review: '审阅后写回',
@@ -282,12 +312,12 @@ export function Settings({
           },
         ),
         ...storage,
-        number('maxCalls', '单任务模型调用上限', '包括补读技能后的继续请求、复核和图像生成。', 1, 500, '次'),
+        number('maxCalls', '单任务模型调用上限', '读取技能后再次请求、复查和生图都计入次数。', 1, 500, '次'),
         number('reserveGB', '保留磁盘空间', 'D 盘可用空间不足时停止，不切换到其他盘。', 1, 500, 'GiB'),
         number(
           'reserveMB',
           '保留系统内存',
-          '启动时检查，运行中连续三次低于阈值会停止任务。不是应用内存上限。',
+          '开始前检查可用内存。运行中连续三次低于此值就停止任务。',
           256,
           32768,
           'MiB',
@@ -295,7 +325,7 @@ export function Settings({
         number(
           'cacheSlots',
           'Unity 缓存数量',
-          '按最近使用顺序保留 Library。0 表示不再使用缓存，可单独整理旧缓存。',
+          '优先保留最近用过的 Library 文件夹。设为 0 停用缓存，旧缓存可在「整理空间」中清理。',
           0,
           12,
           '份',
@@ -303,7 +333,7 @@ export function Settings({
         number(
           'evidenceDays',
           '复测附件保留时间',
-          '到期后可移除探索和重复回放的图片、录像。保留报告引用的证据；0 表示不清理。',
+          '整理空间时删除过期的截图和录像，报告用到的会保留。设为 0 不清理。',
           0,
           365,
           '天',
@@ -358,7 +388,7 @@ export function Settings({
     }
   }
   const dismiss = () => {
-    if (saving) return
+    if (saving || updatingApi) return
     if (authPending) void api.respond(null)
     close()
   }
@@ -375,7 +405,9 @@ export function Settings({
       onKeyDown={(e) => {
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
           e.preventDefault()
-          void apply()
+          const editor = (e.target as HTMLElement).closest<HTMLFormElement>('form.api-editor')
+          if (editor) editor.requestSubmit()
+          else void apply()
         }
       }}
       onMouseDown={(e) => {
@@ -415,7 +447,7 @@ export function Settings({
             className="flat reset"
             onClick={() => {
               draft({ ...defaults })
-              report('已恢复默认草稿，保存后生效。账号和历史不变。')
+              report('保存后恢复默认设置。账号、密钥和历史记录不变。')
             }}
           >
             <RotateCcw />
@@ -426,7 +458,13 @@ export function Settings({
           <div className="row pref-head">
             <h2>{filter ? '搜索结果' : results[0]?.label}</h2>
             <div className="grow" />
-            <button className="icon" aria-label="关闭设置" title="放弃未保存的设置" onClick={dismiss}>
+            <button
+              className="icon"
+              aria-label="关闭设置"
+              title="放弃未保存的设置"
+              onClick={dismiss}
+              disabled={updatingApi}
+            >
               <X />
             </button>
           </div>
@@ -458,16 +496,18 @@ export function Settings({
           <div className="row pref-foot">
             <small role="status">
               {note ||
-                (testing
-                  ? '模型检测中…'
-                  : authPending
-                    ? '等待浏览器授权…'
-                    : dirty
-                      ? '尚有未保存的更改'
-                      : '偏好设置保存在此设备')}
+                (updatingApi
+                  ? '正在更新 API 连接…'
+                  : testing
+                    ? '模型检测中…'
+                    : authPending
+                      ? '等待登录…'
+                      : dirty
+                        ? '尚有未保存的更改'
+                        : '设置保存在本机')}
             </small>
             <div className="grow" />
-            <button className="flat" disabled={saving} onClick={dismiss}>
+            <button className="flat" disabled={saving || updatingApi} onClick={dismiss}>
               {dirty ? '取消' : '关闭'}
             </button>
             <button className="primary" disabled={!dirty || saving || working || authPending} onClick={apply}>

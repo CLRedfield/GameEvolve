@@ -8,13 +8,18 @@ import { builtinSwitches } from '../skill-options.js'
 import { privateText } from '../adapters/project.js'
 import { createClient } from './client.js'
 import { listSkills } from './skills.js'
-import { antigravity } from '../model-controls.js'
+import { isApiConnection } from '../model-controls.js'
 
-export function draftSkill(request: string, skillsRoot: string, signal?: AbortSignal, gemini?: string) {
+export function draftSkill(
+  request: string,
+  skillsRoot: string,
+  signal?: AbortSignal,
+  selected?: { provider?: string; model?: string },
+) {
   const description = z.string().trim().min(1).max(5000).parse(request)
   if (privateText.test(description)) throw Error('请先移除疑似凭据')
-  const selected = gemini ? { provider: antigravity, model: gemini } : {}
-  return createClient({ skillsRoot, subscriptionOnly: true, signal, ...selected })(
+  const subscriptionOnly = !isApiConnection(selected?.provider ?? '')
+  return createClient({ skillsRoot, subscriptionOnly, signal, ...selected })(
     draftSchema,
     '把用户描述整理为可复用的游戏开发 Skill。name 用小写英文短横线；description 明确适用与不适用范围。triggers 列出便于理解适用场景的示例，而非自动执行指令。instructions 用中文 Markdown，包含可操作流程、所需证据、验收与停止条件。不要包含文件头、脚本、系统命令、凭据、联网或绕过宿主权限的要求。区分具体项目观察与通用规则。',
     { description },

@@ -17,6 +17,7 @@ import { playModes, playModeFor, type PlayMode } from '../../src/agent/play-poli
 import type { ReactNode } from 'react'
 import {
   automaticThinking,
+  isApiConnection,
   modelKey,
   thinkingLabels,
   type ModelControls as Controls,
@@ -27,8 +28,10 @@ import type { Model, Task } from './common.js'
 import { strategies } from './ImageService.js'
 import './model-controls.css'
 
+export const selectable = (m: Model) => m.vision || isApiConnection(m.provider)
+
 export function chosenModel(models: Model[], selected: string) {
-  return models.find((m) => m.vision && (selected ? m.provider + ':' + m.id === selected : m.automatic))
+  return models.find((m) => selectable(m) && (selected ? m.provider + ':' + m.id === selected : m.automatic))
 }
 
 export function controlsFor(task: Task, prefs: Preferences, models: Model[], continuing: boolean): Controls {
@@ -44,12 +47,13 @@ export function controlsFor(task: Task, prefs: Preferences, models: Model[], con
   }
 }
 
-export function controlsError(value: Controls, models: Model[]) {
+export function controlsError(value: Controls, models: Model[], textChat = false) {
   const model = chosenModel(models, value.selectedModel)
   if (!model)
     return value.selectedModel
-      ? '所选模型不可用，请重新选择或在「模型与账号」刷新登录。'
-      : '自动选择只用 OpenAI 订阅。请登录 ChatGPT，或手动选择 Gemini 等可用模型。'
+      ? '所选模型不可用，请重新选择或在「模型与账号」检查连接。'
+      : '「自动」只用 OpenAI 订阅。请登录 ChatGPT，或选择 API 或 Gemini 模型。'
+  if (!model.vision && !textChat) return '这个模型只支持文字聊天。发送图片或处理项目需要能看图的模型。'
   if (value.subscriptionOnly && !model.subscription)
     return '所选模型已不再使用订阅。请重新登录或手动选择计费模型。'
   if (value.thinking !== 'auto' && !model.levels.includes(value.thinking))
@@ -75,13 +79,13 @@ export function ModelOptions({ models, selected }: { models: Model[]; selected: 
           {selected} · 不可用
         </option>
       )}
-      {models
-        .filter((m) => m.vision)
-        .map((m) => (
-          <option value={m.provider + ':' + m.id} key={m.provider + ':' + m.id}>
-            {m.name} · {m.provider} · {m.subscription ? '订阅' : 'API 计费'}
-          </option>
-        ))}
+      {models.filter(selectable).map((m) => (
+        <option value={m.provider + ':' + m.id} key={m.provider + ':' + m.id}>
+          {m.name}
+          {!isApiConnection(m.provider) && ' · ' + m.provider} · {m.subscription ? '订阅' : 'API 计费'}
+          {!m.vision && ' · 仅文字'}
+        </option>
+      ))}
     </>
   )
 }
@@ -319,28 +323,34 @@ export function ModelControls({
   value,
   set,
   connect,
+  textChat,
 }: {
   models: Model[]
   value: Controls
   set: (controls: Controls) => void
   connect?: () => void
+  textChat?: boolean
 }) {
   const { selectedModel, thinking } = value
   const model = chosenModel(models, selectedModel)
   const level = thinking === 'auto' && model ? automaticThinking(model.levels) : thinking
   const billing = model && !model.subscription
-  const error = controlsError(value, models)
+  const error = controlsError(value, models, textChat)
   return (
     <div className="model-controls" data-warning={!!error || !!billing}>
-      {connect && !models.some((m) => m.vision) ? (
-        <button className="flat" onClick={connect} title="连接账号后可选择模型和思考强度">
-          <Cpu /> 登录模型
+      {connect && !models.some(selectable) ? (
+        <button className="flat" onClick={connect} title="添加 API 或登录订阅账号">
+          <Cpu /> 连接模型
         </button>
       ) : (
         <Picker
           icon={Cpu}
-          label="视觉模型"
-          title={error || model?.provider + ' / ' + model?.id + (billing ? ' · API 计费' : ' · 订阅')}
+          label="选择模型"
+          title={
+            error ||
+            (model && isApiConnection(model.provider) ? model.name : model?.provider + ' / ' + model?.id) +
+              (billing ? ' · API 计费' : ' · 订阅')
+          }
           value={selectedModel}
           text={
             (billing ? 'API · ' : !selectedModel ? '自动 · ' : '') +

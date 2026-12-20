@@ -176,7 +176,7 @@ export async function withAntigravity<T>(
       const init = await ctx.request('initialize', {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {},
-        clientInfo: { name: 'GameEvolve', version: '1.7.0' },
+        clientInfo: { name: 'GameEvolve', version: '1.8.0' },
       })
       if (!init.agentCapabilities?.promptCapabilities?.image)
         throw new ModelFailure('denied', '此版本的 Antigravity CLI 不支持图片，请先更新。')
