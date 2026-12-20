@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1254 1254" width="256" height="256" aria-hidden="true">
+  <defs>
+    <linearGradient id="emberWing" x1=".5" y1=".15" x2=".2" y2=".89">
+      <stop stop-color="#ffbe00" stop-opacity="0"/>
+      <stop offset=".42" stop-color="#fd5a00" stop-opacity=".45"/>
+      <stop offset="1" stop-color="#c40014"/>
+    </linearGradient>
+    <linearGradient id="emberCore" x1=".38" y1=".1" x2=".58" y2=".98">
+      <stop stop-color="#ffcf00"/>
+      <stop offset=".26" stop-color="#ff7900"/>
+      <stop offset=".52" stop-color="#ff4300"/>
+      <stop offset=".79" stop-color="#ee0216"/>
+      <stop offset="1" stop-color="#bc001d"/>
+    </linearGradient>
+    <radialGradient id="emberLight" cx=".42" cy=".28" r=".52" gradientTransform="rotate(-30 .5 .32) translate(0 .12) scale(1 .55)">
+      <stop stop-color="#ffcd00"/>
+      <stop offset=".75" stop-color="#ff8b00" stop-opacity=".36"/>
+      <stop offset="1" stop-color="#ff6a00" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="emberSpark" x1="0" y1="0" x2=".86" y2=".18">
+      <stop stop-color="#ffba00"/>
+      <stop offset="1" stop-color="#fff239"/>
+    </linearGradient>
+    <linearGradient id="emberRim" x1=".3" y1=".2" x2=".7" y2="1">
+      <stop stop-color="#ff7800" stop-opacity="0"/>
+      <stop offset="1" stop-color="#ff5161"/>
+    </linearGradient>
+    <linearGradient id="emberVisor" x1="0" y1=".1" x2="0" y2="1">
+      <stop stop-color="#241315"/>
+      <stop offset="1" stop-color="#100710"/>
+    </linearGradient>
+    <path id="emberShape" d="M1168 36C1153 256 958 300 862 404C783 488 811 588 891 625C896 504 1027 393 1150 384C923 506 1233 624 1024 870C1000 995 937 1093 826 1164C522 1337 112 1130 105 786C37 621 114 487 253 391Q355 324 373 272C419 361 335 432 308 520Q390 469 487 419C589 364 585 292 478 349C645 57 1001 305 1168 36Z"/>
+  </defs>
+  <use href="#emberShape" fill="url(#emberCore)"/>
+  <use href="#emberShape" fill="url(#emberLight)"/>
+  <path fill="url(#emberWing)" d="M105 786C37 621 114 487 253 391Q355 324 373 272C419 361 335 432 308 520Q121 625 105 786Z"/>
+  <path fill="url(#emberWing)" d="M891 625C896 504 1027 393 1150 384C923 506 1233 624 1024 870C1044 729 1024 604 979 559Q931 611 891 625Z"/>
+  <path fill="url(#emberRim)" d="M891 625Q931 611 979 559C1024 604 1044 729 1024 870C991 1015 789 1117 581 1122L851 942Z"/>
+  <path fill="#ffb300" opacity=".4" d="M420 579Q484 483 623 377L580 441Z"/>
+  <path fill="url(#emberSpark)" d="M576 444C643 365 607 299 840 234C696 295 771 355 651 401Q603 419 576 444Z"/>
+  <path fill="url(#emberVisor)" d="M159 837C151 721 244 714 355 767C560 866 623 862 850 738C946 686 994 674 989 744C966 979 774 1122 573 1122C373 1122 168 960 159 837Z"/>
+  <path fill="#fff976" d="M266 838Q263 809 286 818C357 842 422 880 481 914Q499 925 490 944Q467 1003 447 1007C333 1018 274 930 266 838ZM887 838Q890 809 867 818C796 842 731 880 672 914Q654 925 663 944Q686 1003 706 1007C820 1018 879 930 887 838Z"/>
+</svg>

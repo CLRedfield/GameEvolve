@@ -1,0 +1,55 @@
+.composer:has(.skill-menu) {
+  position: relative;
+}
+.focus-area:has(.skill-menu) h1 {
+  visibility: hidden;
+}
+.skill-menu {
+  display: grid;
+  z-index: 8;
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px);
+  width: min(450px, 100%);
+  max-height: min(29vh, 270px);
+  overflow: auto;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 5px;
+  box-shadow:
+    var(--shadow),
+    0 6px 20px #1111;
+}
+.skill-menu button {
+  display: flex;
+  gap: 9px;
+  justify-content: start;
+  align-items: center;
+  min-width: 0;
+  padding: 9px;
+  font-size: 13px;
+  border-radius: 9px;
+}
+.skill-menu button[aria-selected='true'] {
+  background: var(--soft);
+}
+.skill-menu svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+.skill-menu span,
+.skill-menu small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.skill-menu span {
+  flex-shrink: 0;
+  max-width: 52%;
+}
+.skill-menu small {
+  color: var(--muted);
+  font-size: 12px;
+}

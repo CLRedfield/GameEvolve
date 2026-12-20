@@ -1,0 +1,6 @@
+interface:
+  display_name: '战斗打击感与战场反馈'
+  short_description: '打磨命中、动作、音效与群战可读性，保持玩法结算不变，并提供可复现验收。'
+  default_prompt: '使用 $combat-feedback 检查当前项目的战斗反馈，先定位命中与表现的接入点，再按本次任务范围改进打击感，并验证单体、群战和关闭反馈后的逻辑一致性。'
+policy:
+  allow_implicit_invocation: true

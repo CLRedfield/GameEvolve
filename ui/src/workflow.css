@@ -1,0 +1,371 @@
+.goal-board {
+  padding: 4px 0 4px 14px;
+  border-inline-start: 2px solid var(--accent);
+  margin: 2px 0 12px;
+  overflow-wrap: anywhere;
+}
+.goal-board p {
+  margin: 5px 0;
+  line-height: 1.55;
+  color: var(--mid);
+}
+.goal-board p[aria-current],
+.replay-events button[aria-current] {
+  color: var(--accent);
+}
+.replay-events {
+  max-height: 240px;
+  overflow: auto;
+  margin-block: 6px;
+}
+.replay-events button.flat {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 86px 1fr;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.trials .attempt {
+  display: flex;
+  gap: 12px;
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+.trials .attempt > span {
+  width: 20px;
+  flex-shrink: 0;
+  color: var(--muted);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.trials .attempt small {
+  display: block;
+  margin-block: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.trials .attempt p {
+  margin: 2px 0;
+  color: var(--muted);
+}
+.trials .attempt[data-outcome='verified'] :is(span, p) {
+  color: var(--accent);
+}
+.sheet.run details.task-plan {
+  border: 0;
+  padding: 0;
+  margin: 4px 0 10px;
+}
+.task-plan > summary {
+  color: var(--mid);
+  font-size: 13px;
+  padding-block: 9px;
+}
+.task-plan > summary small {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.task-plan > ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.task-plan li {
+  display: flex;
+  align-items: flex-start;
+  padding: 6px 0;
+  color: var(--mid);
+  gap: 10px;
+  line-height: 20px;
+}
+.task-plan li > div {
+  flex: 1;
+  min-width: 0;
+}
+.task-plan li > svg {
+  margin: 3px 1px;
+  flex-shrink: 0;
+  color: var(--muted);
+  width: 15px;
+  height: 15px;
+}
+.task-plan li[data-state='done'] > svg {
+  color: var(--ok);
+}
+.task-plan li[data-state='failed'] > svg {
+  color: var(--bad);
+}
+.task-plan li[data-state='skipped'] > div {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.task-plan li[aria-current] {
+  color: var(--ink);
+  font-weight: 600;
+}
+.task-plan li[aria-current] > svg {
+  color: var(--accent);
+}
+.task-plan li > button.flat {
+  margin-block: -3px;
+  font-size: 12px;
+  padding: 4px 7px;
+}
+.task-plan li > small {
+  font-weight: 400;
+  flex-shrink: 0;
+}
+.sheet.run .task-plan details {
+  padding: 0;
+  border: none;
+}
+.sheet.run .task-plan details > summary {
+  font-size: inherit;
+  padding: 0;
+  font-weight: 400;
+}
+.sheet.run .task-plan details > summary:hover {
+  color: var(--ink);
+}
+.sheet.run .task-plan details > summary svg {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+}
+.task-plan p,
+.decisions dd,
+.knowledge p {
+  font-size: 13px;
+  white-space: pre-wrap;
+  color: var(--mid);
+  margin: 4px 0 0;
+  font-weight: 400;
+}
+.sheet.run .task-plan .plan-events {
+  padding: 5px 0 2px 27px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.task-plan .plan-events p {
+  border-left: 1px solid var(--stroke);
+  padding-left: 10px;
+  font-size: 12px;
+}
+.decisions {
+  margin: 4px 0;
+  font-size: 13px;
+}
+.decisions > div + div {
+  margin-top: 12px;
+}
+.decisions dt {
+  color: var(--ink);
+  font-weight: 500;
+}
+.decisions dd {
+  padding-left: 12px;
+  border-left: 2px solid var(--stroke);
+}
+.interview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border: 1px solid var(--stroke);
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  user-select: text;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.run .interview {
+  margin-block: 8px;
+}
+.interview h3 {
+  display: block;
+  white-space: pre-wrap;
+  margin-bottom: 3px;
+}
+.interview .question-body {
+  max-height: min(32vh, 300px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.interview [role='radiogroup'] {
+  margin-top: 5px;
+}
+.interview label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  border-radius: 7px;
+  padding: 6px;
+  cursor: pointer;
+  transition: background 100ms;
+}
+.interview label:hover {
+  background: var(--soft);
+}
+.interview label:has(input:checked) {
+  background: color-mix(in srgb, var(--accent) 9%, var(--paper));
+}
+.interview label input {
+  flex-shrink: 0;
+  margin: 0;
+  translate: 0 2px;
+}
+.interview label small {
+  color: var(--ok);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.interview textarea {
+  flex: 1;
+  field-sizing: content;
+  min-height: 36px;
+  max-height: 78px;
+  resize: none;
+}
+.interview .row .primary,
+.interview .row .flat {
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+.interview .row {
+  flex-wrap: wrap;
+}
+.guidance:has(.interview) .queued {
+  max-height: min(10vh, 82px);
+}
+.nav small.awaiting {
+  color: var(--warn);
+}
+dialog:has(.knowledge, .source-list) {
+  width: min(555px, 92vw);
+}
+.knowledge,
+.source-list {
+  text-align: left;
+  color: var(--ink);
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.knowledge h3 {
+  margin: 0 0 8px;
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.knowledge summary {
+  cursor: pointer;
+  color: var(--mid);
+  font-size: 13px;
+  padding-block: 5px;
+}
+.knowledge details[open] > summary {
+  color: var(--ink);
+}
+.knowledge p {
+  padding-left: 15px;
+}
+.form label.source-search {
+  padding: 2px 10px;
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  color: var(--muted);
+}
+.form label.source-search:focus-within {
+  border-color: var(--accent);
+}
+.form .source-search input {
+  flex: 1;
+  padding-inline: 0;
+  border: none;
+  color: var(--ink);
+  outline: none;
+}
+.source-list .row .flat[aria-pressed='true'] {
+  background: var(--on);
+  color: var(--ink);
+}
+.source-list .file-rows {
+  min-height: 64px;
+  max-height: min(36vh, 310px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.source-list .file-rows label {
+  padding: 7px 5px;
+  cursor: pointer;
+  border-radius: 7px;
+}
+.source-list .file-rows label:hover {
+  background: var(--soft);
+}
+.source-list .file-rows input {
+  flex-shrink: 0;
+  margin: 0;
+}
+.prompt-options .sources {
+  font-size: 12.5px;
+  height: 30px;
+  border-radius: 9px;
+}
+.compose .prompt-options {
+  gap: 8px;
+}
+.guidance .actions > .model-controls {
+  flex: 1 1 190px;
+  min-width: 172px;
+  max-width: 286px;
+}
+.guidance .actions .model-controls > .model-picker:first-child {
+  min-width: 56px;
+}
+.compose .prompt-options > .model-picker:has([aria-label='协作方式']),
+.guidance .prompt-options > .model-picker:has([aria-label='协作方式']) {
+  margin-left: 0;
+}
+@media (max-width: 980px) {
+  .knowledge-tab > span {
+    display: none;
+  }
+  .compose .prompt-options {
+    gap: 4px;
+  }
+  .compose .model-actions > .model-controls {
+    min-width: min(178px, 100%);
+  }
+  .guidance .actions:has(.reply-rounds) {
+    flex-wrap: wrap;
+  }
+  .guidance .actions[data-queue='true'] > .flat > span {
+    display: none;
+  }
+  .guidance .actions:has(.reply-rounds) .model-controls {
+    max-width: 224px;
+  }
+  .guidance .actions:has(.reply-rounds) > .flat {
+    padding-inline: 6px;
+    gap: 3px;
+  }
+}
+@media (max-height: 660px) {
+  .interview {
+    padding: 10px;
+    gap: 6px;
+  }
+  .interview textarea {
+    max-height: 54px;
+  }
+  .interview .question-body {
+    max-height: 30vh;
+  }
+  .guidance:has(.interview) .queued {
+    max-height: 42px;
+  }
+}

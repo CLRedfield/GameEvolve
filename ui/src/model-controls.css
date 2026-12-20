@@ -1,0 +1,119 @@
+.model-controls {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+}
+.model-picker {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  position: relative;
+  color: var(--mid);
+  font-size: 12.5px;
+  font-weight: 500;
+  height: 30px;
+  border-radius: 9px;
+  padding: 0 7px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.model-controls > .model-picker:last-child {
+  flex: none;
+}
+.model-picker > span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  max-width: 150px;
+}
+.model-picker > svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke-width: 1.8;
+}
+.model-picker > .lucide-chevron-down {
+  width: 12px;
+  color: var(--muted);
+}
+.model-picker:hover,
+.model-picker:focus-within {
+  color: var(--ink);
+  background: var(--soft);
+}
+.model-picker:has(select:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+.model-picker:has(select:disabled) {
+  opacity: 0.65;
+}
+.model-controls[data-warning='true'] .model-picker:first-child {
+  color: var(--accent);
+}
+.model-picker select,
+.form .model-picker select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.composer .prompt-options > .model-picker {
+  margin-left: auto;
+}
+.guidance .composer .prompt-options {
+  gap: 8px;
+  margin: 0 2px 6px;
+}
+.guidance .prompt-options .reply-mode {
+  margin-right: 0;
+}
+.guidance .queued .queued-model {
+  max-width: 146px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.composer .model-actions,
+.guidance .actions:has(.reply-rounds) {
+  flex-wrap: nowrap;
+}
+.actions .submit,
+.actions .repeat,
+.actions .icon,
+.model-actions .relative {
+  flex-shrink: 0;
+}
+.guidance .actions .submit,
+.guidance .actions .repeat {
+  margin-left: auto;
+}
+.model-actions > .model-controls {
+  min-width: min(214px, 100%);
+}
+.model-actions > .choose {
+  max-width: 24%;
+  min-width: 0;
+}
+@media (max-width: 980px) {
+  .model-actions .choose {
+    gap: 4px;
+    padding-inline: 7px;
+  }
+  .model-actions .choose svg:last-child {
+    display: none;
+  }
+  .guidance .reply-mode {
+    margin-right: 4px;
+  }
+  .guidance .actions .repeat {
+    padding-inline: 8px;
+  }
+  .model-picker {
+    gap: 3px;
+    padding-inline: 5px;
+  }
+  .model-picker > span {
+    max-width: 116px;
+  }
+}

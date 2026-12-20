@@ -1,0 +1,449 @@
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { link, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { Browser, ScenarioSchema, StepSchema, type Channel } from '../src/browser/index.js'
+import { observeStep } from '../src/core/observation.js'
+import { CriteriaSchema, measurements } from '../src/core/criteria.js'
+import { asset } from '../src/browser/site.js'
+import { previewGame } from '../src/browser/browser.js'
+import { Workspace, restoreArtwork } from '../src/core/workspace.js'
+import { ArtDirector } from '../src/core/art.js'
+import { ProjectSchema } from '../src/core/contracts.js'
+
+const channel = process.env.GAMEEVOLVE_BROWSER as Channel | undefined
+const browserOnly = { skip: !channel && '设置 GAMEEVOLVE_BROWSER=chrome 运行实机采集' }
+
+async function sandbox(t: TestContext) {
+  const root = join(await realpath(tmpdir()), 'codex-' + randomUUID())
+  const site = join(root, 'site')
+  await mkdir(site, { recursive: true })
+  t.after(async () => {
+    assert.equal(await realpath(root), root)
+    await rm(root, { recursive: true, maxRetries: 3 })
+  })
+  return { site, root }
+}
+
+test('步骤输入互斥、文本断言引用、视口边界和默认值', () => {
+  const step = StepSchema.parse({ id: '开始' })
+  assert.equal(step.click, null)
+  assert.equal(step.delay_ms, 100)
+  for (const data of [{ key: 'Enter', click: '#ok' }, { point: [0, -1] }, { text: { unknown: 'OK' } }]) {
+    assert.equal(StepSchema.safeParse({ ...step, ...data }).success, false)
+  }
+  assert.equal(
+    ScenarioSchema.safeParse({
+      id: '小屏',
+      width: 320,
+      height: 240,
+      steps: [{ ...step, point: [320, 20] }],
+    }).success,
+    false,
+  )
+})
+
+test('回放可以等到列表任一项出现，但不猜测要点击哪一项', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(
+    join(site, 'index.html'),
+    `<button class="level" hidden>template</button>
+    <button id="start" onclick="setTimeout(()=>document.querySelector('main').hidden=false,90)">Start</button>
+    <main hidden><button class="level" id="one">1</button><button class="level">2</button></main>`,
+  )
+  const browser = new Browser(channel, false)
+  t.after(() => browser.close())
+  const scene = ScenarioSchema.parse({
+    id: '关卡',
+    width: 640,
+    height: 400,
+    steps: [
+      {
+        id: '打开',
+        click: '#start',
+        wait_for: '.level',
+        guarded: true,
+        delay_ms: 0,
+        probes: { first: '#one' },
+      },
+      { id: '选择', click: '.level', guarded: true },
+    ],
+  })
+  const result = await browser.replay(site, scene, join(root, 'list'))
+  assert.equal(result.frames.length, 1)
+  assert.equal(result.frames[0].probes.first.visible, true)
+  assert.match(result.errors.join(' '), /选择.*自动试玩只操作/)
+})
+
+test('长按与组合按键必须配对释放，拖动仅限同一画布，条件出现后再采样', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(
+    join(site, 'index.html'),
+    `<canvas width="220" height="160"></canvas><script>
+    const down = new Set()
+    let combo = false, dragging = false, moved = false
+    document.onkeydown = e => { down.add(e.code); combo ||= down.has('ArrowRight') && down.has('Space') }
+    document.onkeyup = e => down.delete(e.code)
+    document.onmousedown = () => dragging = true
+    document.onmousemove = e => { if(dragging && e.clientX > 120) moved = true }
+    document.onmouseup = () => {
+      dragging = false
+      setTimeout(() => document.querySelector('canvas').id = 'done', 90)
+    }
+    window.readState = () => ({ combo, down: down.size, moved, dragging, done: !!document.querySelector('#done') })
+  </script>`,
+  )
+  const browser = new Browser(channel, false)
+  t.after(() => browser.close())
+  const scene = ScenarioSchema.parse({
+    id: '操作',
+    width: 320,
+    height: 240,
+    state: 'readState',
+    steps: [
+      { id: '组合', key: 'ArrowRight', with_keys: ['Space'], hold_ms: 80, guarded: true, delay_ms: 0 },
+      {
+        id: '滑动',
+        point: [30, 50],
+        drag_to: [170, 50],
+        hold_ms: 80,
+        guarded: true,
+        delay_ms: 0,
+        wait_for: '#done',
+      },
+    ],
+  })
+  const result = await browser.replay(site, scene, join(root, 'first'))
+  assert.deepEqual(result.errors, [])
+  assert.deepEqual(result.frames[1].state, { combo: true, down: 0, moved: true, dragging: false, done: true })
+  const blocked = await browser.replay(
+    site,
+    {
+      ...scene,
+      steps: [{ ...scene.steps[1], drag_to: [285, 100] }],
+    },
+    join(root, 'blocked'),
+  )
+  assert.match(blocked.errors.join(' '), /同一块/)
+  for (const input of [
+    { key: 'Ctrl', hold_ms: 40 },
+    { key: 'a', with_keys: ['A'], hold_ms: 20 },
+    { key: 'Space', hold_ms: 3000 },
+    { point: [1, 1], drag_to: [2, 2] },
+    { key: 'Space', with_keys: ['a'] },
+    { key: 'Alt+F4', guarded: true },
+  ])
+    assert.equal(StepSchema.safeParse({ id: 'invalid', ...input }).success, false)
+})
+
+test('允许本地静态文件，拒绝外部 origin、越界、硬链接和跳转目录', async (t) => {
+  const { site, root } = await sandbox(t)
+  const base = 'http://127.0.0.1:8147/'
+  await writeFile(join(site, 'index.html'), '')
+  assert.equal(await asset(site, base + '?a=1'), join(site, 'index.html'))
+  await writeFile(join(root, 'private'), '')
+  await link(join(root, 'private'), join(site, 'alias'))
+  await symlink(root, join(site, 'redirect'), process.platform === 'win32' ? 'junction' : 'dir')
+  for (const path of ['../private', '%2e%2e%2fprivate', '..%5cprivate', 'alias', 'redirect/private', 'C:/']) {
+    await assert.rejects(asset(site, base + path))
+  }
+  await assert.rejects(asset(site, 'https://example.invalid/file'))
+})
+
+test('实际按键与鼠标输入、颜色合成、状态重置、独立截图和录像', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(
+    join(site, 'index.html'),
+    `<meta charset="utf-8"><title>检查</title><link rel="stylesheet" href="ui.css">
+    <button id="ok" onclick="this.textContent=++n">Run</button>
+    <input value="non-public"><canvas width="10" height="10"></canvas>
+    <script>let n=0;window.readState=()=>({n});window.onkeydown=e=>document.getElementById("ok").textContent=e.key;
+    Object.defineProperty(window,"readGame",{get(){throw Error("getter")}})</script>`,
+  )
+  await writeFile(
+    join(site, 'ui.css'),
+    '#ok{display:block;width:90px;height:44px;background:#123;color:#abc}',
+  )
+  const browser = new Browser(channel, true)
+  t.after(() => browser.close())
+  await browser.check()
+  const scenario = ScenarioSchema.parse({
+    id: '检查',
+    width: 480,
+    height: 320,
+    state: 'readState',
+    steps: [
+      { id: '鼠标', point: [17, 18], probes: { ok: '#ok' }, expect: { n: 1 }, text: { ok: '1' } },
+      { id: '键盘', key: 'ArrowUp', wait_for: '#ok', probes: { ok: '#ok' }, text: { ok: 'ArrowUp' } },
+      { id: '定位', click: '#ok', expect: { n: 2 } },
+    ],
+  })
+  const found = await browser.inspect(site, scenario, root)
+  assert.deepEqual(found.errors, [])
+  assert.equal(found.title, '检查')
+  assert.deepEqual(found.state_candidates, ['readState'])
+  assert.equal(found.controls[0]!.selector, '#ok')
+  assert.equal(found.canvases.length, 1)
+  assert.ok(!JSON.stringify(found).includes('non-public'))
+  for (const name of ['a', 'b']) {
+    const output = join(root, name)
+    const result = await browser.replay(site, scenario, output)
+    assert.deepEqual(result.errors, [])
+    const first = result.frames[0]!
+    assert.equal(first.probes.ok!.color, '#aabbcc')
+    assert.equal(first.probes.ok!.background, '#112233')
+    assert.equal(first.image, '01.png')
+    assert.ok(result.timing_ms && result.duration_ms > first.time_ms)
+    assert.equal((await readFile(join(output, first.image))).toString('hex', 0, 4), '89504e47')
+    assert.ok(result.video)
+    assert.equal((await readFile(join(output, result.video))).toString('hex', 0, 4), '1a45dfa3')
+  }
+})
+
+test('额外探索本地游戏菜单，以新控件为准，不触发在线入口', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(
+    join(site, 'index.html'),
+    [
+      '<meta charset="utf-8"><button id="online" onclick="throw Error()">1v1 联机</button>',
+      '<button disabled id="locked" onclick="throw Error()">单人</button>',
+      '<button id="solo" onclick="this.hidden=true;blocked.style.display=\'block\';nextBtn.hidden=false">1v1 对战</button>',
+      '<button id="blocked" style="pointer-events:none;display:none">购买</button>',
+      '<button hidden id="nextBtn" onclick="this.hidden=true;back.hidden=false">训练</button>',
+      '<button hidden id="back">返回</button>',
+    ].join(''),
+  )
+  const browser = new Browser(channel, false)
+  t.after(() => browser.close())
+  const view = ScenarioSchema.parse({ id: '探索', width: 480, height: 320, steps: [{ id: '观察' }] })
+  const result = await browser.inspect(site, view, root)
+  await browser.explore(site, view, root, result)
+  assert.deepEqual(
+    result.route?.steps.map((s) => [s.selector, s.target]),
+    [
+      ['#solo', '#nextBtn'],
+      ['#nextBtn', '#back'],
+    ],
+  )
+  assert.ok((await readFile(join(root, 'explore.png'))).length)
+  const live = await previewGame(site, view, channel!, true)
+  try {
+    await live.page.locator('#solo').click()
+    assert.ok(await live.page.isVisible('#nextBtn'))
+    assert.equal(await live.page.evaluate(() => navigator.onLine), false)
+  } finally {
+    await live.close()
+  }
+})
+
+test(
+  '本地卡片的 DOM0 点击可发现和复测，但不能点击装饰、联机、付费或混有表单的卡片',
+  browserOnly,
+  async (t) => {
+    const { site, root } = await sandbox(t)
+    await writeFile(
+      join(site, 'index.html'),
+      `<meta charset="utf-8">
+    <div style="cursor:pointer" id="decoration">装饰</div>
+    <div onclick="throw Error()" id="network">开始对战 · 联机</div>
+    <div role="button" id="paid"><span>购买</span></div>
+    <div data-action="local" id="mixed">其他<input value="no"></div>
+    <div id="local"><h3>玩家 vs 电脑</h3><p>练习</p></div>
+    <button id="playfield" hidden>下一回合</button>
+    <script>
+      const local = document.querySelector('#local')
+      local.onclick = () => {local.hidden=true;document.querySelector('#playfield').hidden=false}
+      window.readState=()=>({playing:local.hidden})
+    </script>`,
+    )
+    const browser = new Browser(channel, false)
+    t.after(() => browser.close())
+    const scene = (id: string) =>
+      ScenarioSchema.parse({
+        id,
+        state: 'readState',
+        width: 600,
+        height: 420,
+        steps: [{ id: '开始', click: '#' + id, guarded: true }],
+      })
+    const view = scene('local')
+    const discovery = await browser.inspect(site, view, root)
+    assert.ok(discovery.controls.some((c) => c.selector === '#local' && c.ready))
+    assert.ok(!discovery.controls.some((c) => c.selector === '#decoration'))
+    await browser.explore(site, view, root, discovery)
+    assert.equal(discovery.route?.steps[0].target, '#playfield')
+    const local = await browser.replay(site, view, join(root, 'local'))
+    assert.deepEqual(local.errors, [])
+    assert.equal(local.frames[0].state.playing, true)
+    for (const id of ['network', 'mixed', 'paid', 'decoration']) {
+      const run = await browser.replay(site, scene(id), join(root, id))
+      assert.match(run.errors.join(' '), /自动试玩只操作/)
+    }
+  },
+)
+
+test('Canvas 的显式标记和两种 JSON 状态源只在指定时读取，采样不泄露输入值', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(
+    join(site, 'index.html'),
+    `<meta charset="utf-8"><input value="private-value">
+    <canvas id="arena" data-ge-scene="Menu" data-ge-component="Board" data-ge-state='{"score":0}'></canvas>
+    <script>
+      let score=0
+      arena.onclick=()=>{score++;arena.dataset.geScene="Round";arena.dataset.geState=JSON.stringify({score})}
+      window.render_game_to_text=()=>JSON.stringify({score})
+    </script>`,
+  )
+  const b = new Browser(channel, false)
+  t.after(() => b.close())
+  const scenario = ScenarioSchema.parse({
+    id: '游戏',
+    width: 480,
+    height: 320,
+    steps: [{ id: '入场' }, { id: '开局', click: '#arena' }],
+  })
+  const info = await b.inspect(site, scenario, root)
+  assert.equal(info.world?.scene, 'Menu')
+  assert.ok(info.state_candidates.includes('@dom') && info.state_candidates.includes('render_game_to_text'))
+  assert.ok(!JSON.stringify(info).includes('private-value'))
+  const target = { scenario: '游戏', step: '开局', key: '*', metric: 'scene', op: 'eq', value: 'Round' }
+  const component = { ...target, key: 'Board', metric: 'component', op: 'gte', value: 1 }
+  const criteria = CriteriaSchema.parse({ visual: false, targets: [target, component] })
+  assert.throws(() => CriteriaSchema.parse({ visual: false, targets: [{ ...component, op: 'eq' }] }))
+  for (const state of [null, 'render_game_to_text', '@dom']) {
+    const c = await b.replay(site, { ...scenario, state }, join(root, state ?? 'no-hook'))
+    assert.deepEqual(c.errors, [])
+    const change = observeStep(c, 1)!
+    assert.equal(change.previousScene, 'Menu')
+    assert.equal(change.scene, 'Round')
+    assert.equal(change.changed, state ? 1 : 0)
+    assert.deepEqual(c.frames[1].state, state ? { score: 1 } : {})
+    assert.deepEqual(
+      measurements(criteria, [c]).map((m) => m.passed),
+      [1, 1],
+    )
+  }
+})
+
+test('整屏可行性不明但有纯装饰区时，自动模式可独立试用插画，拒绝不写入保留版', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(join(site, 'index.html'), '<style>body{background:teal}</style><button>Play</button>')
+  const out = join(root, 'out')
+  const browser = new Browser(channel, false)
+  t.after(() => browser.close())
+  const ws = await Workspace.create(site, out)
+  await ws.snapshot()
+  const recipe = ProjectSchema.parse({
+    name: '画面',
+    goal: '重构',
+    style: { name: '森林', rules: ['绿色背景'], brief: '树影' },
+    editable: ['index.html'],
+    scenarios: [{ id: '首屏', width: 640, height: 360, steps: [{ id: '观察' }] }],
+  })
+  await browser.inspect(site, recipe.scenarios[0], out)
+  const unused = async (): Promise<never> => {
+    throw Error('unexpected call')
+  }
+  const art = new ArtDirector(
+    {
+      imageMode: 'auto',
+      profile: { visualScope: 'large', values: {}, instructions: [] },
+      log() {},
+      report: unused,
+      model: {
+        direct: unused,
+        review: unused,
+        propose: unused,
+        async concept() {
+          await writeFile(join(out, 'concept.png'), await readFile(join(out, 'start.png')))
+          await writeFile(
+            join(out, 'concept.json'),
+            JSON.stringify({
+              accepted: false,
+              image: 'concept.png',
+              illustration: { x: 500, y: 0, width: 500, height: 1000 },
+              checks: [
+                ...['原作辨识度', '完整构图与交互区', '关键信息和状态可读性', '风格卡与玩家偏好'].map(
+                  (criterion) => ({ criterion, verdict: 'pass' }),
+                ),
+                { criterion: '现有资源可落地性', verdict: 'unknown' },
+              ],
+            }),
+          )
+          return null
+        },
+      },
+    },
+    ws,
+    browser,
+    false,
+  )
+  await art.prepare(recipe, '重构', { requested: true })
+  assert.equal(art.blocked, undefined)
+  const name = recipe.style.artwork!
+  assert.match(name, /^ge-art-[a-f0-9]{64}\.webp$/)
+  const edits = [{ path: 'index.html', before: 'teal', after: 'url(' + name + ')' }]
+  await ws.trial(edits, async (trial) => {
+    assert.deepEqual((await browser.inspect(trial, recipe.scenarios[0], join(root, 'verify'))).errors, [])
+    return false
+  })
+  await assert.rejects(realpath(join(ws.root, name)))
+  await ws.trial(edits, async () => true)
+  assert.deepEqual(await readFile(join(ws.root, name)), await readFile(join(out, name)))
+  const next = await Workspace.create(ws.root, join(root, 'next'))
+  await next.snapshot()
+  assert.equal(await restoreArtwork(next, out, name), name)
+  await assert.rejects(realpath(join(site, name)))
+})
+
+test('外部请求与 WebSocket 被拒绝；未接入状态读口时仍可断言 DOM', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(
+    join(site, 'index.html'),
+    `<img src="https://example.invalid/external">
+    <script>new WebSocket('wss://example.invalid/socket')</script><span>OK</span>`,
+  )
+  const browser = new Browser(channel, false)
+  t.after(() => browser.close())
+  const result = await browser.replay(
+    site,
+    ScenarioSchema.parse({
+      id: '离线',
+      width: 480,
+      height: 320,
+      steps: [{ id: '检查', probes: { text: 'span' }, text: { text: 'wrong' } }],
+    }),
+    root,
+  )
+  assert.deepEqual(result.frames[0]?.state, {})
+  assert.equal(result.video, null)
+  for (const part of ['禁止外部请求', '禁止 WebSocket', 'wrong']) {
+    assert.ok(
+      result.errors.some((e) => e.includes(part)),
+      JSON.stringify(result.errors),
+    )
+  }
+})
+
+test('中途停止会打断回放，不会形成伪通过的结果', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(join(site, 'index.html'), '<div>OK</div>')
+  const controller = new AbortController()
+  const browser = new Browser(channel, false, controller.signal)
+  t.after(() => browser.close())
+  await browser.check()
+  const task = browser.replay(
+    site,
+    ScenarioSchema.parse({
+      id: '停止',
+      width: 480,
+      height: 320,
+      steps: [{ id: '等待', delay_ms: 6000 }],
+    }),
+    root,
+  )
+  setTimeout(() => controller.abort(), 200)
+  await assert.rejects(task, { name: 'AbortError' })
+})

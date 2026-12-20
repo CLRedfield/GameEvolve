@@ -1,0 +1,126 @@
+:root {
+  --paper:#f8f7f2; --ink:#242622; --soft:#696b65; --line:#dcdcd3;
+  --accent:#e9542d; --rust:#b73715; --green:#28674d;
+  font:14px/1.6 Inter,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--paper); color:var(--ink);
+}
+* {box-sizing:border-box}
+body,p,h1,h2,h3,figure,ol {margin:0}
+a,button,select {color:inherit; cursor:pointer; text-decoration:none; font:inherit}
+button,select {border:0; padding:0; background:none}
+button:disabled {opacity:.4; cursor:not-allowed}
+:focus-visible {outline:3px solid var(--accent); outline-offset:2px}
+[hidden] {display:none!important}
+.row,button,a {display:flex; align-items:center; gap:8px}
+.symbols {position:absolute}
+button svg,a svg,.picker svg {width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.85; stroke-linecap:round; stroke-linejoin:round}
+button:hover:not(:disabled),a:hover {color:var(--rust)}
+.wrap {width:min(92%,1580px); margin:auto}
+header {border-bottom:1px solid var(--line)}
+header .wrap {height:70px; gap:22px}
+.brand {display:flex; align-items:center; gap:9px; font:700 23px/1 Arial,sans-serif; letter-spacing:-1px}
+.brand svg {width:32px; height:auto}
+.label {border-left:1px solid #c7c7bd; padding-left:22px; color:var(--soft)}
+#status {margin-left:auto; display:flex; align-items:center; gap:8px; color:var(--rust)}
+#status::before {content:""; width:8px; height:8px; border-radius:50%; background:currentColor}
+#status.passed,.accepted {color:var(--green)}
+#play {background:var(--ink); color:white; border-radius:7px; padding:9px 16px; gap:14px}
+#play:hover {background:var(--rust)}
+.intro {margin:clamp(20px,2vw,36px) 0; justify-content:space-between; gap:20px}
+h1 {font-size:clamp(25px,2.3vw,38px); line-height:1.28; letter-spacing:-.025em; overflow-wrap:anywhere}
+p {color:var(--soft); line-height:1.8; margin-top:6px; overflow-wrap:anywhere}
+.version {white-space:nowrap; color:var(--soft); gap:14px; flex-wrap:wrap; justify-content:flex-end}
+.version label {max-width:100%}
+.version select {border:1px solid #cfcfc6; border-radius:6px; padding:9px 36px 9px 14px; background:#fffefa}
+.picker {position:relative; max-width:100%; min-width:0}
+.picker svg {pointer-events:none; position:absolute; right:4px; top:50%; transform:translateY(-50%)}
+.version svg {right:12px}
+select {appearance:none; padding:8px 28px 8px 0; font-weight:600; color:var(--ink); max-width:100%; text-overflow:ellipsis}
+.workspace {display:grid; grid-template-columns:minmax(0,1fr) clamp(308px,26vw,405px); gap:clamp(22px,2.4vw,44px); padding-bottom:52px}
+.toolbar {justify-content:space-between; flex-wrap:wrap; margin-bottom:16px}
+#modes {background:#eae9e2; padding:4px; border-radius:8px; gap:0; flex-shrink:0}
+#modes button {border-radius:5px; padding:6px 14px; color:#63645e; font-size:13px}
+#modes [aria-pressed=true] {background:#fff; color:var(--ink); box-shadow:0 1px 3px #0002; font-weight:600}
+#canvas {background:#171916; overflow:hidden; color:#fff; border-radius:8px; position:relative; display:flex; min-height:140px}
+figure {flex:1; position:relative; min-width:0; display:grid; place-items:center}
+figure+figure {border-left:2px solid var(--paper)}
+figure img,video {width:100%; display:block}
+video {max-height:68vh}
+.empty {margin:60px auto; color:#c7c6bd; font-size:13px}
+figcaption {position:absolute; top:14px; left:14px; background:#141616bd; border:1px solid #ffffff38; padding:3px 10px; font-weight:500; font-size:12px; border-radius:5px; pointer-events:none}
+#canvas:hover figcaption {opacity:0}
+.wipe figure+figure {position:absolute; inset:0; clip-path:inset(0 0 0 var(--cut)); border:0}
+.wipe figure+figure figcaption {left:auto; right:14px}
+.wipe input {position:absolute; inset:0; margin:0; width:100%; height:100%; opacity:0; cursor:ew-resize; appearance:none; touch-action:pan-y}
+.wipe input::-webkit-slider-thumb {appearance:none; width:1px; height:100vh}
+.wipe:focus-within {outline:3px solid var(--accent); outline-offset:2px}
+.handle {position:absolute; left:var(--cut); top:0; height:100%; width:2px; background:white; box-shadow:0 0 5px #0006; transform:translateX(-50%); pointer-events:none}
+.handle::before {content:"‹ ›"; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); font:600 21px/36px Arial; text-align:center; width:36px; background:white; color:#252622; border-radius:50%; box-shadow:0 1px 8px #0004}
+.caption {justify-content:space-between; color:var(--soft); margin:11px 0 20px; font-size:13px; overflow-wrap:anywhere}
+.caption a,.caption button {flex-shrink:0; gap:4px}
+#together {color:var(--rust); font-weight:600}
+#steps {display:grid; grid-template-columns:repeat(auto-fill,minmax(min(114px,30%),1fr)); gap:11px}
+#steps button {display:block; text-align:left; font-size:13px; color:var(--soft); min-width:0; overflow-wrap:anywhere}
+#steps img {display:block; width:100%; aspect-ratio:16/9; object-fit:cover; margin:0 0 7px; border-radius:4px; opacity:.75}
+#steps button:hover img,#steps [aria-pressed=true] img {opacity:1}
+#steps [aria-pressed=true] img {outline:2px solid var(--accent); outline-offset:2px}
+#steps [aria-pressed=true] {color:var(--rust); font-weight:600}
+#errors p,.rejected {color:var(--rust)}
+#evidence,#limits,#observations {margin-top:20px; padding-top:16px; border-top:1px solid var(--line)}
+#observations {overflow-wrap:anywhere}
+#limits {font-size:13px}
+summary {cursor:pointer; color:var(--soft)}
+#evidence div {display:flex; gap:10px}
+pre {flex:1; overflow:auto; font-size:12px; background:#ecece5; border-radius:6px; padding:14px; max-height:360px}
+aside {border-left:1px solid var(--line); padding-left:clamp(20px,2.3vw,40px); overflow-wrap:anywhere}
+nav {border-bottom:1px solid var(--line); justify-content:space-between}
+nav button {min-height:41px; color:var(--soft); border-bottom:2px solid transparent; font-weight:600}
+nav [aria-pressed=true] {border-color:var(--accent); color:var(--ink)}
+#count {font:600 12px/19px Consolas,monospace; color:var(--rust); border-radius:4px; background:#f8e6dd; padding:0 6px}
+h2 {font-size:18px; line-height:1.45; margin:22px 0 10px}
+h3 {font-size:14px; margin:23px 0 6px}
+#detail a {margin-top:16px}
+#detail img {width:100%; border-radius:6px}
+.concept {margin-top:12px}
+.concept p {white-space:pre-wrap}
+ol {padding-left:21px}
+li {margin:9px 0}
+li::marker {color:var(--rust); font-family:Consolas,monospace}
+.item {padding:16px 0; border-bottom:1px solid var(--line)}
+.item>button {text-align:left; font-weight:600; width:100%; justify-content:space-between}
+.item button[aria-pressed=true] {color:var(--rust)}
+.item>button[aria-pressed=true]::before {content:""; width:3px; height:16px; border-radius:2px; background:var(--accent)}
+.item>button span {margin-left:auto}
+.item>button span.baseline {color:var(--soft)}
+.judgment {border-left:2px solid var(--line); margin:12px 0; padding-left:12px}
+.judgment p {color:var(--ink); margin:2px 0; white-space:pre-line}
+.samples {display:flex; gap:6px; flex-wrap:wrap; margin-top:7px}
+.samples button {width:28px; height:28px; border-radius:6px; justify-content:center; border:1px solid var(--line); font-size:13px}
+.samples button:hover {background:#fff; border-color:var(--accent)}
+.muted,.item small {font-size:13px; color:var(--soft); font-weight:400}
+.token {display:flex; gap:10px; padding:6px 0; align-items:center}
+.token i {height:21px; width:21px; flex:none; border-radius:50%; border:1px solid #0002}
+.token code {margin-left:auto; color:var(--soft); text-align:right}
+@media(max-width:950px) {
+  .workspace {grid-template-columns:minmax(0,1fr)}
+  aside {border:0; padding:0}
+  nav {justify-content:flex-start; gap:28px!important}
+  #detail img {max-width:460px}
+}
+@media(max-width:650px) {
+  .label {display:none}
+  header .wrap {height:58px; gap:10px}
+  .brand {font-size:17px; gap:5px}
+  .brand svg {width:25px}
+  #play,#status {font-size:12px; gap:5px}
+  #play {padding:7px 9px}
+  .intro {align-items:flex-start; flex-direction:column; gap:12px}
+  .version {font-size:13px; justify-content:flex-start; gap:8px}
+  .version select {padding-block:6px}
+  #modes button {padding:6px 8px; gap:4px}
+  .toolbar {margin-bottom:8px}
+  #canvas:not(.wipe),#evidence div {flex-direction:column}
+  figure+figure {border:0; border-top:2px solid var(--paper)}
+  figcaption {font-size:11px; padding:1px 6px; top:7px; left:7px}
+  .wipe figure+figure figcaption {right:7px}
+}

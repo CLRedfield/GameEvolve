@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; media-src 'self' file:; script-src 'sha256-/* scriptHash */'; style-src 'sha256-/* styleHash */'; base-uri 'none'; form-action 'none'">
+  <title>GameEvolve · 实机评审</title>
+  <style>/* css */</style>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" class="symbols">
+    <symbol id="split" viewBox="0 0 24 24"><path d="M12 2v20M9 5H3v14h6M15 5h6v14h-6M5 12h2m10 0h2"/></symbol>
+    <symbol id="pair" viewBox="0 0 24 24"><rect x="2" y="5" width="8" height="14" rx="1"/><rect x="14" y="5" width="8" height="14" rx="1"/></symbol>
+    <symbol id="film" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3Z"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap row">
+      <strong class="brand">/* mark */GameEvolve</strong>
+      <span class="label">实机评审</span>
+      <span id="status"></span>
+      <a id="play" target="_blank" rel="noopener noreferrer" hidden>打开保留版<svg><use href="#arrow"/></svg></a>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro row">
+      <div>
+        <h1 id="project"></h1>
+        <p id="goal"></p>
+      </div>
+      <div class="version row">
+        <label id="baseline" class="row" hidden>对照
+          <span class="picker"><select id="against" aria-label="选择对照版本"></select><svg><use href="#down"/></svg></span>
+        </label>
+        <label class="row">查看
+          <span class="picker"><select id="round" aria-label="选择查看版本"></select><svg><use href="#down"/></svg></span>
+        </label>
+      </div>
+    </div>
+    <div class="workspace">
+      <section aria-label="实机画面">
+        <div class="toolbar row">
+          <div id="modes" class="row" role="group" aria-label="对比方式">
+            <button data-mode="split"><svg><use href="#split"/></svg><span>滑动对比</span></button>
+            <button data-mode="pair"><svg><use href="#pair"/></svg>并排</button>
+            <button data-mode="film"><svg><use href="#film"/></svg>录像</button>
+          </div>
+          <label class="picker"><select id="scene" aria-label="切换场景"></select><svg><use href="#down"/></svg></label>
+        </div>
+        <div id="canvas"></div>
+        <div class="caption row">
+          <span id="info"></span>
+          <button id="together" hidden>一起重播</button>
+          <a id="full" target="_blank" rel="noopener noreferrer" hidden>查看原图<svg><use href="#arrow"/></svg></a>
+        </div>
+        <div id="steps" role="group" aria-label="切换操作步骤"></div>
+        <div id="errors" role="alert"></div>
+        <details id="observations" hidden>
+          <summary>查看当前帧的评审依据</summary>
+          <div></div>
+        </details>
+        <details id="evidence">
+          <summary>查看当前帧的状态与实测数据</summary>
+          <div></div>
+        </details>
+      </section>
+      <aside>
+        <nav class="row" aria-label="查看评审详情">
+          <button data-tab="review">改版记录</button>
+          <button data-tab="issues">问题<span id="count"></span></button>
+          <button data-tab="style">风格卡</button>
+        </nav>
+        <div id="detail"></div>
+        <details id="limits"><summary>评审范围与限制</summary></details>
+      </aside>
+    </div>
+  </main>
+  <script id="data" type="application/json">/* data */</script>
+  <script>/* js */</script>
+</body>
+</html>

@@ -1,0 +1,113 @@
+.run .run-changes {
+  margin: 16px 0;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 0 15px;
+  font-variant-numeric: tabular-nums;
+}
+.run-changes summary {
+  flex-wrap: wrap;
+}
+.run-changes summary small {
+  font-weight: 400;
+}
+.diff-counts {
+  display: inline-flex;
+  gap: 7px;
+  color: var(--ok);
+  font-size: 13px;
+  font-weight: 550;
+}
+.diff-counts > span:last-child {
+  color: var(--bad);
+}
+.diff-files {
+  margin: 6px -5px 0;
+}
+.diff-files small {
+  margin: 8px 6px;
+}
+.diff-file {
+  width: 100%;
+  padding: 7px 6px;
+}
+.diff-file:disabled {
+  background: none;
+  opacity: 1;
+  cursor: default;
+}
+.diff-file > svg {
+  width: 15px;
+  color: var(--muted);
+  transition: rotate 0.14s;
+}
+.diff-file[aria-expanded='true'] > svg:first-child {
+  rotate: 90deg;
+}
+.diff-file > span:first-of-type {
+  margin-right: auto;
+  text-align: left;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.diff-code {
+  border-radius: 8px;
+  max-height: 340px;
+  overflow: auto;
+  background: var(--soft);
+  margin: 3px 0 10px;
+  font:
+    12px/1.8 'Cascadia Mono',
+    Consolas,
+    monospace;
+}
+.diff-code:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.diff-code > div {
+  min-width: 100%;
+  width: max-content;
+}
+.diff-row {
+  display: grid;
+  grid-template-columns: 6ch 6ch 3ch 1fr;
+  padding: 0 12px 0 4px;
+}
+.diff-row > span {
+  text-align: right;
+  user-select: none;
+  color: var(--muted);
+}
+.diff-row > span:nth-child(3) {
+  text-align: center;
+  color: var(--sign);
+}
+.diff-row code {
+  font: inherit;
+  white-space: pre;
+  tab-size: 2;
+  unicode-bidi: isolate;
+}
+.diff-row[data-kind='+'] {
+  --sign: var(--ok);
+  background: color-mix(in srgb, var(--ok) 11%, transparent);
+}
+.diff-row[data-kind='-'] {
+  --sign: var(--bad);
+  background: color-mix(in srgb, var(--bad) 10%, transparent);
+}
+.diff-row[data-kind='@'] {
+  background: var(--line);
+}
+.diff-history {
+  margin-top: 10px;
+}
+.diff-history > div {
+  display: grid;
+  grid-template-columns: 52px 36px 1fr;
+  margin-top: 7px;
+  color: var(--mid);
+}
+.diff-history strong[data-kept='true'] {
+  color: var(--ok);
+}

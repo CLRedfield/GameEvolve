@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.gameevolve/
+.env
+*.tsbuildinfo
+__pycache__/
+*.py[cod]

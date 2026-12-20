@@ -1,0 +1,176 @@
+.nav .queue-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--mid);
+  font-variant-numeric: tabular-nums;
+}
+.nav .queue-count svg {
+  width: 14px;
+  height: 14px;
+}
+.receipts {
+  display: grid;
+  justify-items: end;
+  gap: 12px;
+  margin-block: 10px 20px;
+}
+.receipts > div {
+  max-width: 86%;
+}
+.receipts p:not([role='alert']) {
+  margin: 0 0 3px;
+  padding: 9px 15px;
+  background: var(--soft);
+  color: var(--ink);
+  white-space: pre-wrap;
+  border-radius: 15px;
+  line-height: 1.7;
+}
+.receipts .row {
+  justify-content: end;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.receipts button {
+  color: var(--mid);
+  gap: 4px;
+  padding: 3px 6px;
+}
+.receipts svg,
+.guidance .queued svg {
+  width: 14px;
+  height: 14px;
+}
+.guidance {
+  padding: 6px 0 clamp(12px, 3vh, 28px);
+}
+.guidance .composer {
+  padding: 13px 11px 9px;
+}
+.guidance .composer > textarea {
+  min-height: 36px;
+  max-height: min(11vh, 134px);
+  font-size: 14.5px;
+}
+.guidance .actions .flat {
+  font-size: 12px;
+  padding-inline: 10px;
+}
+.guidance .reply-mode {
+  background: var(--soft);
+  color: var(--mid);
+  border: 0;
+  padding: 6px 8px;
+  border-radius: 18px;
+  font-size: 12.5px;
+  margin-right: 12px;
+}
+.guidance .actions {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+.guidance .reply-rounds {
+  color: var(--mid);
+  font-size: 12px;
+  border: none;
+  background: var(--paper);
+  padding: 4px;
+  cursor: pointer;
+}
+.queue-controls:not(:empty) {
+  margin: 2px 8px 8px;
+}
+.guidance .actions > .flat[aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--ink);
+  font-weight: 550;
+}
+.guidance .actions > .flat[aria-pressed='true'] svg {
+  color: var(--accent);
+}
+.guidance .actions small {
+  margin-left: 7px;
+  font-size: 12px;
+}
+.guidance .stop-job {
+  margin-left: 4px;
+  border: 1px solid var(--stroke);
+  color: var(--ink);
+}
+.stop-job svg {
+  fill: currentColor;
+  width: 12px;
+  height: 12px;
+}
+.guidance .submit {
+  width: 32px;
+  height: 32px;
+}
+.guidance .repeat {
+  border-radius: 18px;
+  height: 32px;
+  margin-left: 6px;
+  font-size: 12px;
+}
+.guidance .submit:disabled {
+  background: var(--faint);
+  box-shadow: none;
+}
+.guidance .inbox {
+  padding: 0 6px 6px;
+}
+.guidance .inbox > button {
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--mid);
+}
+.guidance .inbox > button svg {
+  width: 14px;
+  transition: rotate 150ms;
+}
+.guidance .inbox [aria-expanded='false'] svg {
+  rotate: -90deg;
+}
+.guidance .queued {
+  max-height: min(18vh, 114px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.guidance .queued > div {
+  font-size: 13px;
+  gap: 3px;
+  padding: 2px 2px 2px 6px;
+  border-top: 1px solid var(--line);
+}
+.guidance .queued small {
+  min-width: 44px;
+}
+.guidance .queued span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: 8px;
+}
+.guidance .queued .flat {
+  font-size: 12px;
+  padding: 6px;
+}
+.guidance .queued .icon {
+  width: 28px;
+  height: 28px;
+}
+.guidance [role='alert'] {
+  max-height: 76px;
+  overflow: auto;
+  padding-inline: 10px;
+}
+@media (max-height: 660px) {
+  .guidance .composer > textarea {
+    min-height: 25px;
+  }
+}

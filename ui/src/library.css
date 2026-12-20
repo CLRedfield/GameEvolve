@@ -1,0 +1,309 @@
+.conversation:has(.route-tools) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.sheet.route-tools {
+  margin-block: 0;
+  padding: 1px 0 7px;
+  color: var(--mid);
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.route-tools > .flat {
+  padding: 5px 8px;
+  gap: 5px;
+}
+.route-tools > .flat:first-child {
+  flex-shrink: 1;
+  min-width: 44px;
+}
+.route-tools > .flat span,
+.route span,
+.route small,
+.marked span,
+.send-to,
+header.row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run .more-run > summary {
+  font-weight: 500;
+  padding-block: 8px;
+}
+.run .more-run > summary svg {
+  width: 14px;
+}
+.run .more-run:not([open]) {
+  padding-bottom: 0;
+}
+.route-tools dialog {
+  font-size: 14px;
+}
+.archive summary,
+.run .more-run > summary {
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  padding-block: 5px;
+}
+.archive summary {
+  padding: 14px 12px;
+}
+.archive summary svg {
+  vertical-align: middle;
+  margin-right: 6px;
+}
+.routes .route button.nav {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: 48px;
+  white-space: normal;
+  padding: 7px 12px;
+}
+.routes .route span {
+  display: block;
+  text-align: left;
+}
+.routes .route small {
+  font-weight: 400;
+}
+.routes .flat {
+  font-size: 12px;
+}
+.routes .nav span {
+  min-width: 0;
+}
+.routes .row input {
+  min-width: 0;
+}
+.design-sheet {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.design-sheet p {
+  white-space: pre-line;
+}
+.design-sheet summary {
+  cursor: pointer;
+}
+.design-sheet ul {
+  padding-left: 20px;
+  color: var(--mid);
+  line-height: 1.85;
+}
+.run .message-box .run-feedback {
+  margin-bottom: 2px;
+}
+.turn-tools {
+  justify-content: flex-end;
+  gap: 1px;
+  opacity: 0;
+  transition: opacity 0.14s ease;
+}
+.message-box:hover .turn-tools,
+.message-box:focus-within .turn-tools {
+  opacity: 1;
+}
+.turn-tools .icon,
+.compact-action.icon {
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.turn-tools svg,
+.running .compact-action svg {
+  width: 14px;
+  height: 14px;
+}
+.marked {
+  max-width: 22%;
+  flex-shrink: 1;
+  gap: 4px;
+}
+.marked span {
+  min-width: 0;
+}
+.turn-tools .icon:hover,
+.compact-action:hover {
+  color: var(--ink);
+}
+.reply-body {
+  overflow-wrap: anywhere;
+  font-size: 14.5px;
+  line-height: 1.8;
+  user-select: text;
+}
+.reply-body p {
+  color: var(--ink);
+  font-size: inherit;
+}
+.reply-body :is(p, ol, ul, pre, blockquote, h4) + :is(p, ol, ul, pre, blockquote, h4) {
+  margin-top: 9px;
+}
+.reply-body :is(ol, ul) {
+  margin: 0;
+  padding-left: 22px;
+}
+.reply-body h4 {
+  font-size: 15px;
+}
+.reply-body code {
+  font-size: 0.93em;
+  border-radius: 4px;
+  background: var(--soft);
+  padding: 2px 4px;
+}
+.reply-body pre {
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 12px 16px;
+  overflow: auto;
+  margin: 0;
+}
+.reply-body pre code {
+  padding: 0;
+}
+.reply-body blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--stroke);
+  margin: 4px;
+}
+.reply-body table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.reply-body td,
+.reply-body th {
+  text-align: left;
+  min-width: 85px;
+  border-bottom: 1px solid var(--line);
+  padding: 6px;
+}
+.table-scroll {
+  overflow: auto;
+}
+.inline-edit {
+  background: var(--soft);
+  padding: 14px;
+  border-radius: 16px;
+  margin-bottom: 16px;
+}
+.inline-edit textarea {
+  width: 100%;
+  field-sizing: content;
+  min-height: 80px;
+  max-height: 40vh;
+  resize: vertical;
+}
+.inline-edit .row {
+  gap: 6px;
+}
+.inline-edit .row .primary,
+.inline-edit .flat {
+  font-size: 13px;
+  padding: 6px 11px;
+}
+.more-run {
+  margin-top: 8px;
+}
+.reuse-note,
+.send-to {
+  font-size: 12px;
+  color: var(--muted);
+  padding-top: 6px;
+}
+.send-to {
+  position: relative;
+  min-height: 25px;
+  padding: 0 34px 5px 9px;
+}
+.sheet.run .artifacts {
+  margin: 10px 0;
+  gap: 6px;
+}
+.sheet.run .artifacts button {
+  font-size: 12px;
+  padding: 6px 9px;
+}
+.sheet.run .run-changes {
+  margin: 6px 0;
+}
+dialog:has(.version-pair) {
+  width: min(1170px, 94vw);
+  max-height: 94vh;
+}
+.version-pair {
+  display: grid;
+  gap: 14px;
+}
+.pair-select,
+.pair-photos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.pair-select select,
+.pair-photos img {
+  width: 100%;
+  min-width: 0;
+}
+.pair-select select {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pair-photos img {
+  align-self: center;
+  object-fit: contain;
+  max-height: 53vh;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.pair-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.pair-actions select {
+  max-width: 48%;
+}
+.version-pair .preview {
+  margin: 0;
+}
+.version-pair .compare,
+.version-pair .compare img {
+  max-height: 52vh;
+}
+.version-pair .flat,
+.version-pair .subtle {
+  font-size: 13px;
+}
+@media (max-width: 1010px) {
+  .sheet.run,
+  .sheet.route-tools,
+  .sheet.conversation-footer {
+    width: calc(100% - 36px);
+  }
+  .running {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .running time {
+    display: none;
+  }
+  .marked {
+    max-width: 90px;
+  }
+  .route-tools {
+    gap: 4px;
+  }
+  .route-tools > .flat {
+    padding-inline: 5px;
+  }
+}
+@media (hover: none) {
+  .turn-tools,
+  .project .remove {
+    opacity: 1;
+  }
+}

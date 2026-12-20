@@ -1,0 +1,94 @@
+.prompt-options,
+.skill-controls,
+.skill-param,
+.param-switch {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.prompt-options {
+  margin: 0 3px 12px;
+  gap: 16px;
+}
+.skill-controls,
+.skill-param {
+  min-width: 0;
+  color: var(--mid);
+  font-size: 12px;
+}
+.param-title {
+  max-width: 120px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.param-switch {
+  border-radius: 10px;
+  background: var(--soft);
+  box-shadow: inset 0 0 0 1px var(--line);
+  gap: 1px;
+  padding: 3px;
+}
+.param-switch button {
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 7px;
+  padding: 0 7px;
+  min-width: 28px;
+  height: 23px;
+  color: var(--mid);
+}
+.param-switch button[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow:
+    0 1px 4px #10101820,
+    0 0 0 1px var(--line);
+}
+.param-switch button[aria-pressed='true']:not(:first-child) {
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 24%, var(--line));
+}
+.skill-param select {
+  max-width: 152px;
+}
+.entry-grant {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--mid);
+  max-width: 240px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.entry-grant span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-param.expanded small {
+  color: var(--mid);
+  font-size: 12px;
+}
+.skill-param.expanded .param-switch button {
+  height: 26px;
+  min-width: 40px;
+}
+.prompt-options .reply-mode {
+  border: none;
+  background-color: transparent;
+  font-size: 13px;
+  color: var(--mid);
+  padding: 4px;
+  cursor: pointer;
+}
+.prompt-options .reply-mode option {
+  background: var(--paper);
+  color: var(--ink);
+}
+@media (max-width: 850px) {
+  .prompt-options {
+    gap: 8px;
+  }
+}
