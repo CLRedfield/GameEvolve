@@ -6,6 +6,8 @@ import { playable, routeName } from '../../../src/routes.js'
 import { api, Dialog, message, type Job } from '../common.js'
 import type { Manage, Thread } from '../threads.js'
 import { Cards, jobLabel } from './Cards.js'
+import { useDeskHead } from './useStudy.js'
+import { Lab } from './Lab.js'
 import { Health } from './Health.js'
 import { initialFindings } from '../../../src/studio/health.js'
 import './workshop.css'
@@ -25,6 +27,7 @@ const tabs = {
   overview: '项目概况',
   cards: '任务与问题',
   health: '项目体检',
+  lab: '平衡实验',
   design: '制作与变更',
   versions: '版本与分支',
 }
@@ -160,6 +163,7 @@ function Revision({
 export function ProjectDesk(props: ProjectProps) {
   const { thread, path, locked, manage, show, reuse, close, open } = props
   const [page, tab] = useState<Page>('overview')
+  const top = useDeskHead(page)
   const [item, focusCard] = useState<string>()
   function openCards(id?: string) {
     focusCard(id)
@@ -237,7 +241,7 @@ export function ProjectDesk(props: ProjectProps) {
   )
   return (
     <Dialog title="项目工作台" close={close}>
-      <div className="workshop">
+      <div className="workshop" ref={top}>
         <div className="row wrap desk-heading">
           <strong>{design?.title ?? brief?.name ?? thread.title}</strong>
           <span className="spacer" />
@@ -334,6 +338,12 @@ export function ProjectDesk(props: ProjectProps) {
         {page === 'health' &&
           (context ? (
             <Health key={context.job.id} context={context} initial={hints} />
+          ) : (
+            <small>需要一个已归档的 Web 保留版。</small>
+          ))}
+        {page === 'lab' &&
+          (context ? (
+            <Lab key={context.job.id} context={context} />
           ) : (
             <small>需要一个已归档的 Web 保留版。</small>
           ))}

@@ -660,6 +660,7 @@ export class Browser {
               await frame(page, step, scenario.state, path, start, result.errors, this.trackInteractions),
             )
             options?.captured?.(scenario.id, step.id)
+            if (options?.speculative && options.until?.(result.frames.at(-1)!)) break
             if (options?.next && index + 1 === steps.length && !result.errors.length) {
               const next = await options.next(result)
               if (next && steps.length < 16) steps.push(next)

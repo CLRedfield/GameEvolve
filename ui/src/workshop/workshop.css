@@ -1,4 +1,8 @@
 .desk-tabs {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  background: var(--paper);
   border-bottom: 1px solid var(--line);
   overflow-x: auto;
   scrollbar-width: thin;
@@ -39,6 +43,19 @@
   white-space: normal;
   max-width: 28ch;
   overflow-wrap: anywhere;
+}
+.study-table .lab-reason {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 11em;
+}
+.workshop progress {
+  width: 100%;
+  accent-color: var(--accent);
+  height: 8px;
+}
+.workshop label .row {
+  min-width: 0;
 }
 .study-table thead {
   color: var(--mid);

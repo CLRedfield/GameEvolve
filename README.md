@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CLRedfield/GameEvolve/releases/download/v1.12.0/GameEvolve-1.12.0-win-x64.zip"><strong>下载 GameEvolve 1.12.0 · Windows x64 便携版</strong></a>
+  <a href="https://github.com/CLRedfield/GameEvolve/releases/download/v1.13.0/GameEvolve-1.13.0-win-x64.zip"><strong>下载 GameEvolve 1.13.0 · Windows x64 便携版</strong></a>
   &nbsp; · &nbsp; <a href="#第一次运行">快速上手</a>
   &nbsp; · &nbsp; <a href="docs/guide.md">使用手册</a>
   &nbsp; · &nbsp; <a href="docs/guide.md#源码与命令行">源码与 CLI</a>
@@ -42,9 +42,11 @@
 
 **[项目体检](docs/guide.md#项目体检)** 可以离线重放 Web 保留版两次，分开列出实测失败、待验证的输入和界面风险，以及尚未验证的玩法。把发现转成有证据的任务，或说明为什么是有意设计。
 
+**[平衡实验](docs/guide.md#平衡实验)** 用同样的开局比较 2–4 种走法。选一项胜负或数值指标，预先设好差值，再分开看探索组与留出组。支持逐局查看读数、复跑漂移和失败原因，不会把脚本结果当成玩家胜率。
+
 ## 第一次运行
 
-1. **解压启动。** 下载 [GameEvolve 1.12.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v1.12.0/GameEvolve-1.12.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`（请保留旁边的 `app` 文件夹），无需安装 Node.js。有 D 盘时默认沿用 `D:\GameEvolve`，没有 D 盘也能使用。首次体验可点「雾岬信号」，无需账号，几步就能看到本地实测和导出结果。
+1. **解压启动。** 下载 [GameEvolve 1.13.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v1.13.0/GameEvolve-1.13.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`（请保留旁边的 `app` 文件夹），无需安装 Node.js。有 D 盘时默认沿用 `D:\GameEvolve`，没有 D 盘也能使用。首次体验可点「雾岬信号」，无需账号，几步就能看到本地实测和导出结果。
 2. **选择项目。** 点输入框下方的「选择项目」，打开你信任的游戏目录。
 
    | 游戏类型 | 选择哪个目录 | 本机需要 |

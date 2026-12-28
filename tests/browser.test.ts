@@ -14,6 +14,8 @@ import { ArtDirector } from '../src/core/art.js'
 import { ProjectSchema } from '../src/core/contracts.js'
 import { Recorder } from '../src/studio/record.js'
 import { scenarioFor, tourSchema } from '../src/studio/tours.js'
+import { prepareTrial, runExperiment } from '../src/studio/trials.js'
+import { labPlan, summary, conclusion, experimentSchema } from '../src/studio/balance.js'
 import { inspectGame } from '../src/studio/inspect.js'
 import { verifyTour } from '../src/studio/replay.js'
 
@@ -30,6 +32,85 @@ async function sandbox(t: TestContext) {
   })
   return { site, root }
 }
+
+test('策略对照：同种子配对，探索与留出分开；失败和漂移不得变成有效胜率', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(
+    join(site, 'index.html'),
+    `<meta charset=utf-8>
+   <button id=plus>+</button><button id=minus>-</button><button id=reset>Reset</button><button id=stale disabled>Off</button>
+   <script>
+    let score=Math.floor(Math.random()*1000),phase="playing"
+    plus.onclick=()=>{score+=1;phase="won"}
+    minus.onclick=()=>{score-=1;phase="lost"}
+    reset.onclick=()=>{score=0;phase="playing"}
+    window.read=()=>({score,status:phase,clock:performance.timeOrigin%1e9})
+   </script>`,
+  )
+  const route = (id: string) => ({
+    id,
+    state: 'read',
+    width: 480,
+    height: 320,
+    steps: [
+      { id: '按键', click: '#' + id, expect: { score: 9999 }, delay_ms: 0 },
+      { id: '重来', click: '#reset', delay_ms: 0 },
+    ],
+  })
+  const project = ProjectSchema.parse({
+    name: '实验',
+    goal: '比较',
+    style: { name: '明', brief: '白', rules: ['清晰'] },
+    editable: [],
+    scenarios: ['plus', 'minus', 'stale'].map(route),
+  })
+  const plan = labPlan.parse({
+    question: '得分高两点？',
+    view: 'route:plus',
+    choices: ['route:plus', 'route:minus', 'route:stale'],
+    series: 'test',
+    training: 2,
+    holdout: 2,
+    metric: 'value',
+    field: 'score',
+    margin: 2,
+    direction: 'higher',
+  })
+  const log: number[] = []
+  const opts = { site, temp: root, channel: channel!, signal: new AbortController().signal }
+  const r = await runExperiment(opts, 'c'.repeat(64), { project }, plan, (n) => log.push(n))
+  assert.equal(log.at(-1), 18)
+  assert.equal(new Set(r.trials.map((x) => x.seed)).size, 4)
+  assert.equal(r.trials.length, 12)
+  for (const split of ['training', 'holdout'] as const) {
+    const other = summary(r, split, 1)
+    assert.equal(other.delta, 2, JSON.stringify(r.trials.slice(0, 3)))
+    assert.equal(other.pairs, 2)
+    assert.equal(other.losses, 2)
+    assert.equal(other.meets, true)
+    assert.equal(summary(r, split, 2).valid, 0)
+    assert.equal(summary(r, split, 2).meets, undefined)
+  }
+  assert.ok(r.trials.every((x) => (x.strategy === 2 ? !!x.reason : x.at === 1 && x.steps === 1)))
+  const reversed = structuredClone(r)
+  for (const t of reversed.trials) if (t.strategy === 1 && t.split === 'holdout') t.value = t.value! + 4
+  assert.match(conclusion(reversed, 1), /不一致/)
+  const tampered = structuredClone(r)
+  tampered.trials[0].rechecked = false
+  assert.equal(experimentSchema.safeParse(tampered).success, false)
+  assert.equal(project.scenarios[0].steps[0].expect.score, 9999)
+  assert.equal(experimentSchema.safeParse({ ...r, trials: r.trials.slice(1) }).success, false)
+  assert.throws(() => prepareTrial({ project }, { ...plan, choices: [plan.choices[0], plan.choices[0]] }))
+  assert.throws(() => prepareTrial({ project }, { ...plan, field: 'apiKey' }))
+  const drift = await runExperiment(
+    opts,
+    'c'.repeat(64),
+    { project },
+    { ...plan, choices: plan.choices.slice(0, 2), field: 'clock' },
+  )
+  assert.equal(drift.trials.filter((t) => t.result === 'drift').length, 4)
+  assert.match(conclusion(drift, 1), /不完整/)
+})
 
 test('项目体检双测并区分失败、漂移与覆盖：重开不会抹去结局，不存原始状态', browserOnly, async (t) => {
   const { site, root } = await sandbox(t)

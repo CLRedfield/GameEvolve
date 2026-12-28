@@ -205,6 +205,8 @@ export function emptyCapture(scenario: string): Capture {
 export type ReplayOptions = {
   speculative: boolean
   captured?: (scene: string, step: string) => void
+  // Only for speculative trials. A partial capture cannot pass formal review.
+  until?: (frame: Frame) => boolean
   next?: (capture: Capture) => Promise<Step | undefined>
 }
 export type Discovery = z.infer<typeof DiscoverySchema>

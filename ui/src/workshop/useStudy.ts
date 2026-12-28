@@ -1,6 +1,16 @@
 import { useEffect, useState, useRef } from 'react'
 import { api, message } from '../common.js'
 
+// Native dialogs preserve their scroll position across content changes.
+// Bring the active workbench page back into view after submit/stop/open.
+export function useDeskHead(page: string) {
+  const head = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    head.current?.closest('dialog')?.scrollTo({ top: 0 })
+  }, [page])
+  return head
+}
+
 // The host owns the browser lease. Never leave a read-only run working in the
 // background when its view closes; retain the last complete measurement.
 export function useStudy(id: string) {

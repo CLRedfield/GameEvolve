@@ -2,11 +2,10 @@ import { useState } from 'react'
 import { Activity, ArrowRight, Check } from 'lucide-react'
 import { describeFinding, severityLabel, type Finding } from '../../../src/studio/health.js'
 import { latestCards, stateLabels } from '../../../src/studio/journal.js'
-import { api, message, type Job } from '../common.js'
-import { jobLabel, type Context } from './Cards.js'
+import { api, message } from '../common.js'
+import { jobLabel, type StudyProps } from './Cards.js'
 import { useStudy } from './useStudy.js'
 
-export type StudyProps = Context & { job: Job; viewCards: (id: string) => void }
 function Disposition({ item, context }: { item: Finding; context: StudyProps }) {
   const {
     job,

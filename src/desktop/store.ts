@@ -13,6 +13,7 @@ import { join, resolve, dirname, isAbsolute, basename } from 'node:path'
 import { z } from 'zod'
 import { privateText } from '../adapters/project.js'
 import { annotation } from '../annotation.js'
+import { experimentSchema } from '../studio/balance.js'
 import { inspectionSchema } from '../studio/health.js'
 import { savedTourSchema } from '../studio/tours.js'
 import type { Scenario } from '../browser/contracts.js'
@@ -60,11 +61,13 @@ import {
 
 const studies = {
   tours: z.array(savedTourSchema).max(24),
+  experiments: z.array(experimentSchema).max(5),
   inspection: inspectionSchema,
 }
 const savedJob = z.object({
   revision: revisionRecord.optional(),
   tours: studies.tours.optional().catch(undefined),
+  experiments: studies.experiments.optional().catch(undefined),
   inspection: studies.inspection.optional().catch(undefined),
   firstPlayableAt: z.number().positive().optional(),
   usage: usageSchema.optional().catch(undefined),

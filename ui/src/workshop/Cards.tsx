@@ -15,6 +15,7 @@ import { message, title } from '../common.js'
 import type { Thread, Manage } from '../threads.js'
 import { playable } from '../../../src/routes.js'
 
+export type StudyProps = Context & { job: Job; viewCards: (id: string) => void }
 export type Context = {
   thread: Thread
   path: Job[]

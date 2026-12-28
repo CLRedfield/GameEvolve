@@ -22,7 +22,7 @@ import { materializeVersion, previewVersion, isVersion } from '../storage/versio
 import { playable } from '../routes.js'
 import { continueTask, snapshotOf } from './thread.js'
 import { optionalEntry, sourceFiles } from '../core/workspace.js'
-import type { Desktop, Provider, Job } from './shared.js'
+import type { Desktop, DesktopMethod, Provider, Job } from './shared.js'
 import { registerWorkshop } from './workshop.js'
 import { confirm, settingsIPC, notifyCompletion } from './settings-ipc.js'
 import { login } from '../pi/auth.js'
@@ -143,10 +143,7 @@ function start() {
     if (!win.isDestroyed() && store.data.prefs.theme === 'system') applyTheme()
   })
   const allowedConfigs = new Set<string>()
-  function expose<K extends Exclude<keyof Desktop, 'authEvent' | 'track' | 'progress'>>(
-    name: K,
-    handler: Desktop[K],
-  ) {
+  function expose<K extends DesktopMethod>(name: K, handler: Desktop[K]) {
     ipcMain.handle('ge:' + name, (ev, ...params) => {
       if (ev.senderFrame !== win.webContents.mainFrame) throw Error('不允许的请求')
       return (handler as (...args: unknown[]) => unknown)(...params)
