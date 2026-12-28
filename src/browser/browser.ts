@@ -42,7 +42,13 @@ async function seedReplay(context: BrowserContext, seed?: string) {
     }
   }, seed)
 }
-export async function previewGame(root: string, view: View, channel: Channel, headless = false) {
+export async function previewGame(
+  root: string,
+  view: View,
+  channel: Channel,
+  headless = false,
+  prepare?: (page: Page) => Promise<void>,
+) {
   const browser = await chromium.launch({
     channel: channel === 'chromium' ? undefined : channel,
     headless,
@@ -50,7 +56,7 @@ export async function previewGame(root: string, view: View, channel: Channel, he
   })
   try {
     const context = await browser.newContext({
-      viewport: headless ? { width: view.width, height: view.height } : null,
+      viewport: headless || prepare ? { width: view.width, height: view.height } : null,
       offline: true,
       serviceWorkers: 'block',
       acceptDownloads: false,
@@ -66,6 +72,7 @@ export async function previewGame(root: string, view: View, channel: Channel, he
     page.once('close', () => {
       void browser.close().catch(() => {})
     })
+    await prepare?.(page)
     await page.goto(entry, { timeout: 12_000 })
     if (errors.length) throw Error(errors[0])
     return { page, close: () => browser.close() }

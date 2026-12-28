@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CLRedfield/GameEvolve/releases/download/v1.9.0/GameEvolve-1.9.0-win-x64.zip"><strong>下载 GameEvolve 1.9.0 · Windows x64 便携版</strong></a>
+  <a href="https://github.com/CLRedfield/GameEvolve/releases/download/v1.10.0/GameEvolve-1.10.0-win-x64.zip"><strong>下载 GameEvolve 1.10.0 · Windows x64 便携版</strong></a>
   &nbsp; · &nbsp; <a href="#第一次运行">快速上手</a>
   &nbsp; · &nbsp; <a href="docs/guide.md">使用手册</a>
   &nbsp; · &nbsp; <a href="docs/guide.md#源码与命令行">源码与 CLI</a>
@@ -32,9 +32,13 @@
 
 制作档案可按需记录具名内容、工程依赖、独立验收条件和体验分析。工作台和报告区分逐项核实、终点证据与抽测；实机评审还能另组输入路线查漏。中间版本按依赖复用已核实的证据，最终候选完整复测。详见[创造游戏的验收范围](docs/guide.md#创造游戏)。
 
+## 教它复现你的玩法
+
+在 Web 保留版打开 **[演示与回归](docs/guide.md#演示与回归)**，亲自玩一遍，按 F8 标记问题。调整步骤，写清最终应该发生什么，再从头重放两次。未通过的路线能写成修复草稿；稳定通过的路线可以和旧检查一起跑，成为下一个版本的验收条件。
+
 ## 第一次运行
 
-1. **解压启动。** 下载 [GameEvolve 1.9.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v1.9.0/GameEvolve-1.9.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`（请保留旁边的 `app` 文件夹），无需安装 Node.js。有 D 盘时默认沿用 `D:\GameEvolve`，没有 D 盘也能使用。首次体验可点「雾岬信号」，无需账号，几步就能看到本地实测和导出结果。
+1. **解压启动。** 下载 [GameEvolve 1.10.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v1.10.0/GameEvolve-1.10.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`（请保留旁边的 `app` 文件夹），无需安装 Node.js。有 D 盘时默认沿用 `D:\GameEvolve`，没有 D 盘也能使用。首次体验可点「雾岬信号」，无需账号，几步就能看到本地实测和导出结果。
 2. **选择项目。** 点输入框下方的「选择项目」，打开你信任的游戏目录。
 
    | 游戏类型 | 选择哪个目录 | 本机需要 |

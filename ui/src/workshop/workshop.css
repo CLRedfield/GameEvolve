@@ -1,0 +1,163 @@
+dialog:has(.workshop) {
+  width: min(900px, 96vw);
+  max-height: 92vh;
+}
+dialog:has(.workshop) .dialog-head {
+  margin-bottom: 12px;
+}
+.workshop,
+.workshop .edit-step {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.workshop .spacer {
+  flex: 1;
+}
+.workshop .row {
+  gap: 7px;
+}
+.workshop .fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.workshop .fields .across {
+  grid-column: 1/-1;
+}
+.workshop label {
+  display: grid;
+  gap: 4px;
+  color: var(--mid);
+  font-size: 13px;
+  min-width: 0;
+}
+.workshop input:not([type='checkbox']),
+.workshop select,
+.workshop textarea {
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: var(--ink);
+  background: var(--paper);
+  font: inherit;
+  min-width: 0;
+  width: 100%;
+}
+.workshop select {
+  text-overflow: ellipsis;
+}
+.workshop .workshop-top select {
+  width: min(310px, 50%);
+  border: none;
+  background: var(--soft);
+}
+.workshop fieldset {
+  min-width: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+}
+.workshop p {
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+  line-height: 1.55;
+}
+.workshop small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.study-empty {
+  text-align: center;
+  padding: 30px 8px;
+  color: var(--mid);
+  border-block: 1px solid var(--line);
+}
+.study-empty h3 {
+  margin: 9px 0;
+  font-size: 18px;
+  color: var(--ink);
+}
+.study-empty > svg {
+  display: block;
+  margin: auto;
+  width: 34px;
+  height: 34px;
+  color: var(--accent);
+}
+.study-start {
+  justify-content: center;
+  margin: 16px auto 0;
+}
+.tour-layout {
+  display: grid;
+  grid-template-columns: minmax(210px, 0.85fr) minmax(0, 1.4fr);
+  gap: 20px;
+  align-items: start;
+  border-block: 1px solid var(--line);
+  padding: 12px 0;
+}
+.tour-steps {
+  max-height: min(43vh, 430px);
+  overflow: auto;
+  padding: 1px;
+}
+.tour-steps button {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.tour-steps button[aria-pressed='true'] {
+  background: var(--hi);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.tour-steps button > span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.tour-steps button > strong {
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+.tour-steps button > svg,
+.recording {
+  color: var(--accent);
+}
+.observations,
+.study-message {
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.observations button {
+  margin-top: 5px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.study-warning {
+  color: var(--bad);
+  white-space: pre-wrap;
+}
+.workshop .study-actions {
+  position: sticky;
+  bottom: -24px;
+  z-index: 1;
+  background: var(--paper);
+  padding: 6px 0;
+}
+@media (max-width: 680px) {
+  .tour-layout {
+    grid-template-columns: 1fr;
+  }
+  .tour-steps {
+    max-height: 130px;
+  }
+}

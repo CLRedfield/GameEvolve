@@ -280,6 +280,8 @@ export interface DesignDraft {
 }
 
 export interface RunHooks {
+  /** Host-verified extra route. Inherited by the frozen seed and all subsequent normal replays. */
+  regression?: import('../browser/contracts.js').Scenario
   usage?: (summary: import('../storage/meter.js').UsageSummary) => void
   repairDraft?: (digest: string) => Promise<DesignDraft | undefined>
   pendingReview?: () => Promise<

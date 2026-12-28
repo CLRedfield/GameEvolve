@@ -25,6 +25,7 @@ import { Reply } from './Reply.js'
 import { playable } from '../../src/routes.js'
 import { ProductionPlan, TaskPlan, type Control } from './Workflow.js'
 import { LiveReply, Activity, ConceptPreview, currentStep, elapsedSeconds, Stages } from './RunActivity.js'
+import { Tours } from './workshop/Tours.js'
 import { Receipts } from './Guidance.js'
 
 type Round = Result['rounds'][number]
@@ -789,6 +790,7 @@ function Evidence({
 
 export function Run({ onExport, job, show, reuse, created, blocked, viewing, control, controlling }: Props) {
   const [opening, setOpening] = useState(false)
+  const [tours, teach] = useState(false)
   const [transferring, setTransferring] = useState(false)
   const [exported, confirmExport] = useState('')
   const exportProject = async () => {
@@ -1063,6 +1065,13 @@ export function Run({ onExport, job, show, reuse, created, blocked, viewing, con
               {expanded ? '收起对照' : '实机对照'}
             </button>
           )}
+          {!live && data.exportable && !unity && (
+            <button className="subtle" disabled={blocked || opening} onClick={() => teach(true)}>
+              <Scan />
+              演示与回归
+            </button>
+          )}
+          {tours && <Tours job={job} created={created} close={() => teach(false)} reuse={reuse} />}
           {!live && data.exportable && (
             <button
               className="subtle"

@@ -3,17 +3,13 @@ import { storage, selectHome, dataLocation, isProfile } from '../storage/layout.
 import { basename, join } from 'node:path'
 import { cleanStorage, usage } from './maintenance.js'
 import { preferencesSchema, validatePrefs } from './preferences.js'
-import type { Desktop, Job } from './shared.js'
+import type { Desktop, Job, Expose } from './shared.js'
 import type { Store } from './store.js'
 import { portableOptions } from '../skill-options.js'
 import { antigravity, isApiConnection, loginProviders } from '../model-controls.js'
 import { desktopApis } from '../pi/api.js'
 import { inspectEnvironment, exportSettings, importSettings } from './utilities.js'
 
-type Expose = <K extends Exclude<keyof Desktop, 'authEvent' | 'track' | 'progress'>>(
-  name: K,
-  handler: Desktop[K],
-) => void
 export async function confirm(win: BrowserWindow, message: string, detail: string, action: string) {
   const result = await dialog.showMessageBox(win, {
     type: 'question',

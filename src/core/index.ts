@@ -108,6 +108,10 @@ export async function execute(options: Options, deps: Dependencies): Promise<Sta
   if (opts.mode === 'pi' && !model) throw new Error('Pi 尚未配置')
   const video = opts.mode !== 'init' && (opts.video ?? true)
   let recipe = await settings(opts)
+  if (deps.regression) {
+    if (!recipe || opts.mode !== 'local') throw Error('只有本地复测可以加入演示路线。')
+    recipe = ProjectSchema.parse({ ...recipe, scenarios: [...recipe.scenarios, deps.regression] })
+  }
   const seed = deps.frozen && recipe ? structuredClone(recipe) : undefined
   const previousGoal = recipe?.goal
   const versioned = !!(deps.planner || deps.frozen || opts.design || recipe?.notebook)

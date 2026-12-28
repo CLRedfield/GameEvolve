@@ -12,6 +12,9 @@ import { previewGame } from '../src/browser/browser.js'
 import { Workspace, restoreArtwork } from '../src/core/workspace.js'
 import { ArtDirector } from '../src/core/art.js'
 import { ProjectSchema } from '../src/core/contracts.js'
+import { Recorder } from '../src/studio/record.js'
+import { scenarioFor, tourSchema } from '../src/studio/tours.js'
+import { verifyTour } from '../src/studio/replay.js'
 
 const channel = process.env.GAMEEVOLVE_BROWSER as Channel | undefined
 const browserOnly = { skip: !channel && '设置 GAMEEVOLVE_BROWSER=chrome 运行实机采集' }
@@ -26,6 +29,79 @@ async function sandbox(t: TestContext) {
   })
   return { site, root }
 }
+
+test('演示只接受受限游戏输入，拒绝宽选择器、越界点和敏感字段', () => {
+  const parse = (gesture: unknown, check?: unknown) =>
+    tourSchema.safeParse({
+      title: 'x',
+      view: 'v',
+      actions: [{ gesture, check, delay: 100 }],
+    }).success
+  assert.equal(parse({ kind: 'click', click: '#play' }), true)
+  assert.equal(parse({ kind: 'click', click: 'a,textarea' }), false)
+  assert.equal(parse({ kind: 'key', key: 'Control' }), false)
+  assert.equal(
+    parse({ kind: 'point', point: [300, 5] }, { kind: 'state', field: 'token', value: 'x' }),
+    false,
+  )
+  assert.throws(() =>
+    scenarioFor(
+      { title: 'x', view: 'v', actions: [{ gesture: { kind: 'point', point: [300, 20] }, delay: 0 }] },
+      [ScenarioSchema.parse({ id: 'v', width: 260, height: 240, steps: [{ id: 'a' }] })],
+    ),
+  )
+})
+
+test(
+  '浏览器实录：跳过表单和合成输入，标记操作；双测区分观察、失败、通过和漂移',
+  { ...browserOnly, timeout: 55000 },
+  async (t) => {
+    const { site, root } = await sandbox(t)
+    const pageFile = join(site, 'index.html')
+    const source = `<body data-ge-state='{"n":0}'><input type="password"><button id="add">Play</button>
+    <output id="out">0</output>
+    <script>let n=0; add.onclick=()=>{out.textContent=String(++n);document.body.dataset.geState=JSON.stringify({n})}</script>`
+    await writeFile(pageFile, source)
+    const scene = ScenarioSchema.parse({
+      id: 'demo',
+      width: 640,
+      height: 360,
+      state: '@dom',
+      steps: [{ id: 'start' }],
+    })
+    const recorder = new Recorder()
+    try {
+      const page = await recorder.open(site, scene, channel!, true)
+      await page.locator('input').pressSequentially('test')
+      await page.evaluate(() => document.querySelector('button')!.click())
+      await page.locator('#add').click()
+      await page.keyboard.press('F8')
+      await page.keyboard.press('F9')
+      await recorder.done
+    } finally {
+      await recorder.stop()
+    }
+    const { actions } = recorder.current
+    assert.equal(actions.length, 1)
+    assert.deepEqual(actions[0].gesture, { kind: 'click', click: '#add' })
+    assert.ok(actions[0].note)
+    const replay = () =>
+      verifyTour(
+        site,
+        root,
+        scenarioFor({ title: '检查', view: 'demo', actions }, [scene]),
+        channel!,
+        t.signal,
+      )
+    assert.equal((await replay()).status, 'observed')
+    actions[0].check = { kind: 'state', field: 'n', value: 2 }
+    assert.equal((await replay()).status, 'failed')
+    actions[0].check = { kind: 'text', selector: '#out', includes: '1' }
+    assert.equal((await replay()).status, 'passed')
+    await writeFile(pageFile, source.replace('JSON.stringify({n})', 'JSON.stringify({n,t:Date.now()})'))
+    assert.equal((await replay()).status, 'drift')
+  },
+)
 
 test('步骤输入互斥、文本断言引用、视口边界和默认值', () => {
   const step = StepSchema.parse({ id: '开始' })

@@ -29,6 +29,7 @@ export type ImageModel = { provider: string; id: string; name: string; subscript
 export type Provider = import('../model-controls.js').LoginProvider
 export type Theme = 'light' | 'dark' | 'system'
 export type Job = {
+  tours?: import('../studio/tours.js').SavedTour[]
   firstPlayableAt?: number
   usage?: import('../storage/meter.js').UsageSummary
   id: string
@@ -93,7 +94,26 @@ export type SystemInfo = {
   locationSource?: 'default' | 'environment' | 'preference'
   notifications: boolean
 }
+export type Expose = <K extends Exclude<keyof Desktop, 'authEvent' | 'track' | 'progress'>>(
+  name: K,
+  handler: Desktop[K],
+) => void
 export interface Desktop {
+  tours(id: string): Promise<import('../studio/tours.js').TourData>
+  recordTour(
+    id: string,
+    command: 'start' | 'poll' | 'mark' | 'stop',
+    view?: string,
+  ): Promise<import('../studio/tours.js').Recording>
+  saveTour(
+    id: string,
+    tour: import('../studio/tours.js').Tour,
+    existing?: string,
+  ): Promise<import('../studio/tours.js').SavedTour>
+  deleteTour(id: string, key: string): Promise<void>
+  testTour(id: string, key: string): Promise<import('../studio/tours.js').TourResult>
+  promoteTour(id: string, key: string): Promise<Job>
+  cancelStudy(id: string): Promise<void>
   projectInfo(site: string): Promise<import('../adapters/project.js').ProjectInfo>
   patterns(reset?: boolean): Promise<import('./learning.js').Suggestion[]>
   lessons(job?: string, input?: LessonInput | string): Promise<Lesson[]>

@@ -23,6 +23,7 @@ import { playable } from '../routes.js'
 import { continueTask, snapshotOf } from './thread.js'
 import { optionalEntry, sourceFiles } from '../core/workspace.js'
 import type { Desktop, Provider, Job } from './shared.js'
+import { registerWorkshop } from './workshop.js'
 import { confirm, settingsIPC, notifyCompletion } from './settings-ipc.js'
 import { login } from '../pi/auth.js'
 import { desktopApis } from '../pi/api.js'
@@ -183,6 +184,7 @@ function start() {
     return publicData
   })
   settingsIPC(win, root, store, expose, applyTheme, () => !!cancel)
+  const workshop = registerWorkshop(win, store, expose)
   expose('models', async () =>
     store.data.prefs.localOnly ? [] : (await import('../pi/index.js')).listModels(),
   )
@@ -713,12 +715,14 @@ function start() {
     if (!store.active) return
     e.preventDefault()
     if (closing) return
-    const canResume = !!store.data.jobs[0]?.workflow
+    const canResume = !workshop.active && !!store.data.jobs[0]?.workflow
     const choice = dialog.showMessageBoxSync(win, {
       title: 'GameEvolve',
-      message: canResume
-        ? '停止并退出？已保存的计划和回答可在下次打开时继续。'
-        : '正在执行迭代，停止任务并退出？',
+      message: workshop.active
+        ? '停止本地检查或录制并退出？未保存的演示不会保留。'
+        : canResume
+          ? '停止并退出？已保存的计划和回答可在下次打开时继续。'
+          : '正在执行迭代，停止任务并退出？',
       detail: canResume ? '未执行的排队消息不会自动补发。' : undefined,
       buttons: ['继续运行', '停止并退出'],
       cancelId: 0,
@@ -726,6 +730,7 @@ function start() {
     })
     if (choice === 1) {
       closing = true
+      workshop.cancel()
       void store.stop().finally(() => win.destroy())
     }
   })

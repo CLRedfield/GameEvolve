@@ -160,6 +160,24 @@ export async function materializeVersion(path: string, signal?: AbortSignal, pat
   return restoreTree(paths, path, dirname(path), basename(path) as Kind, signal)
 }
 
+// Ad-hoc studies start from sealed objects, never from a user's possibly
+// modified preview. The caller receives only a disposable, read-only copy.
+export async function withVersion<T>(
+  paths: Layout,
+  output: string,
+  run: (site: string, fingerprint: string) => Promise<T>,
+  signal?: AbortSignal,
+) {
+  const site = join(paths.temp, 'study-' + randomUUID())
+  const files = await loadIndex(output, 'play')
+  await restoreTree(paths, site, output, 'play', signal, true, files)
+  try {
+    return await run(site, checkoutDigest(files))
+  } finally {
+    await removeFiles(site, files)
+  }
+}
+
 // Unity Editor imports and mutates its project. Keep these user-opened
 // workspaces apart from the immutable retained version and from test caches.
 export async function previewVersion(paths: Layout, output: string, id: string) {
@@ -196,6 +214,7 @@ async function restoreTree(
   kind: Kind,
   signal?: AbortSignal,
   fresh = false,
+  index?: Index,
 ) {
   await exclusive(path, async () => {
     plainPath(path)
@@ -203,7 +222,7 @@ async function restoreTree(
       if (fresh) throw Error('导出目录已存在，没有覆盖它。请重新导出。')
       return
     }
-    const files = await loadIndex(output, kind)
+    const files = index ?? (await loadIndex(output, kind))
     const staging = path + '.loading-' + randomUUID()
     await mkdir(staging)
     try {

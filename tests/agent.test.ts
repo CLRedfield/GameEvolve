@@ -425,6 +425,7 @@ test(
     const { edit: _, ...input } = await game(t)
     await writeFile(join(input.site, 'secret.json'), '{"private":"should not be read"}')
     const learned: string[] = []
+    const trace: string[] = []
     let calls = 0
     const ask: Ask = async (schema, __, payload) => {
       const d = payload as Record<string, any>
@@ -434,7 +435,7 @@ test(
       if (++calls > 4) throw Error('unexpected call')
       if (calls % 2) {
         assert.equal(d.remainingRounds, first ? 2 : 1)
-        if (!first) assert.equal(d.activeGoal, '提升等级')
+        if (!first) assert.equal(d.activeGoal, '提升等级', trace.slice(-12).join('\n'))
         return schema.parse({
           reason: '检查变化',
           agenda: first
@@ -497,7 +498,7 @@ test(
         observed: (batch) => learned.push(...batch.map((e) => [e.engine, e.topic, e.result].join(':'))),
         planner: model.planner,
         signal: AbortSignal.timeout(60000),
-        log: () => {},
+        log: (line) => trace.push(line),
         report: async () => {},
       },
     )

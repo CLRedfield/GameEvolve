@@ -13,6 +13,8 @@ import { join, resolve, dirname, isAbsolute, basename } from 'node:path'
 import { z } from 'zod'
 import { privateText } from '../adapters/project.js'
 import { annotation } from '../annotation.js'
+import { savedTourSchema, type SavedTour } from '../studio/tours.js'
+import type { Scenario } from '../browser/contracts.js'
 import { usageSchema } from '../storage/meter.js'
 import { framePath } from '../report/results.js'
 import { ledgerSchema, recordTrial, anonymous, suggestions } from './learning.js'
@@ -55,6 +57,7 @@ import {
 } from './inbox.js'
 
 const savedJob = z.object({
+  tours: z.array(savedTourSchema).max(24).optional().catch(undefined),
   firstPlayableAt: z.number().positive().optional(),
   usage: usageSchema.optional().catch(undefined),
   delivery: deliverySchema.optional(),
@@ -112,6 +115,7 @@ export const savedState = z.object({
 })
 
 type LaunchOptions = {
+  addition?: { scenario: Scenario; digest: string }
   images?: string[]
   parent?: string
   queue?: ReturnType<typeof followup>
@@ -153,6 +157,7 @@ export class Store {
   readonly references: ReferenceFiles
   private ctrl?: AbortController
   private writing = false
+  private studying = false
   readonly previews = new Set<string>()
   readonly directGrants = new Set<string>()
   private planner?: Controller
@@ -294,7 +299,7 @@ export class Store {
     this.commit({ sites: [path, ...this.data.sites.filter((s) => s !== path)].slice(0, 24) })
   }
   get active() {
-    return !!this.ctrl || this.writing
+    return !!this.ctrl || this.writing || this.studying
   }
   job(id: string) {
     const job = this.data.jobs.find((item) => item.id === id)
@@ -517,6 +522,48 @@ export class Store {
     if (images?.length && (task.mode !== 'pi' || resume)) throw Error('此任务不能添加参考图。')
     return this.launch(task, { parent, resume, images })
   }
+  async study<T>(run: () => Promise<T>) {
+    if (this.active) throw Error('请先等正在执行的任务结束。')
+    this.studying = true
+    try {
+      const task = run()
+      this.pending = task.then(
+        () => undefined,
+        () => undefined,
+      )
+      return await task
+    } finally {
+      this.studying = false
+    }
+  }
+  updateTours(job: Job, tours: SavedTour[]) {
+    const prior = job.tours
+    job.tours = z.array(savedTourSchema).max(24).parse(tours)
+    try {
+      this.save()
+    } catch (e) {
+      job.tours = prior
+      throw e
+    }
+    this.notify(job)
+  }
+  promoteTour(source: Job, scenario: Scenario, digest: string) {
+    if (this.active || source !== this.job(source.id) || !playable(source))
+      throw Error('版本已变化，请重新验证。')
+    const task = TaskSchema.parse(
+      withDefaults(
+        {
+          ...snapshotOf(source),
+          mode: 'local',
+          rounds: 0,
+          browser: source.task.browser,
+          feedback: '加入回归 · ' + scenario.id,
+        },
+        this.data.prefs,
+      ),
+    )
+    return this.launch(task, { parent: source.id, addition: { scenario, digest } })
+  }
   fork(id: string, round: number) {
     if (this.active) throw Error('请等当前任务结束再开分支。')
     const source = this.job(id)
@@ -533,7 +580,7 @@ export class Store {
     const task = { ...source.task, feedback: '从第 ' + round + ' 轮撤回的候选开分支' }
     return this.launch(task, { parent: id, forkRound: round })
   }
-  private launch(task: Task, { parent, queue, forkRound, replace, resume, images }: LaunchOptions) {
+  private launch(task: Task, { parent, queue, forkRound, replace, resume, images, addition }: LaunchOptions) {
     if (
       !((task.chat || task.create) && !task.site) &&
       (!isAbsolute(task.site) || resolve(task.site) === dirname(resolve(task.site)))
@@ -543,7 +590,12 @@ export class Store {
     const outputBase = storage?.runs ?? (queue ? source?.outputBase : this.data.outputBase)
     const policy = policies.parse(this.data.prefs)
     const demo = this.bundled(task.site)
-    if (task.create || demo || (source?.originalSite && storage && inside(storage.root, source.originalSite)))
+    if (
+      addition ||
+      task.create ||
+      demo ||
+      (source?.originalSite && storage && inside(storage.root, source.originalSite))
+    )
       policy.writeMode = 'isolate'
     const path = outputFor(task.site)
     const id = randomUUID()
@@ -703,7 +755,8 @@ export class Store {
         (j) =>
           join(j.output, 'play') === task.site || (j.frozen?.site && join(j.output, 'input') === task.site),
       ),
-      expectedInput: input?.frozen?.digest,
+      regression: addition?.scenario,
+      expectedInput: addition?.digest ?? input?.frozen?.digest,
       expectedSeed: input?.frozen?.seed,
       frozen: track((snapshot) => {
         job.frozen = snapshot
@@ -1025,7 +1078,7 @@ export class Store {
     }
   }
   async stop(id?: string) {
-    if (this.writing) {
+    if (this.writing || this.studying) {
       await this.pending?.catch(() => {})
       return
     }

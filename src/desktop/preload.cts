@@ -13,6 +13,13 @@ function listen<T extends unknown[]>(name: string, callback: (...args: T) => voi
   }
 }
 const api: Desktop = {
+  tours: call('tours'),
+  recordTour: call('recordTour'),
+  saveTour: call('saveTour'),
+  deleteTour: call('deleteTour'),
+  testTour: call('testTour'),
+  promoteTour: call('promoteTour'),
+  cancelStudy: call('cancelStudy'),
   projectInfo: call('projectInfo'),
   patterns: call('patterns'),
   lessons: call('lessons'),
