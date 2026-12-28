@@ -3,6 +3,7 @@ import { Archive, BookOpen, GitBranch, Palette, Pin, SplitSquareHorizontal, Undo
 import { active, api, Dialog, message, title, type Job, type Result } from './common.js'
 import type { Draft, WriteDraft, Thread, Manage } from './threads.js'
 import { routeName, playable, promptText } from '../../src/routes.js'
+import { ProjectDesk } from './workshop/ProjectDesk.js'
 import { Knowledge } from './Workflow.js'
 import { VersionCompare } from './VersionCompare.js'
 import './library.css'
@@ -319,6 +320,8 @@ function Design({
 }
 
 export function Toolbar({
+  created,
+  reuse,
   thread,
   manage,
   draft,
@@ -332,10 +335,12 @@ export function Toolbar({
   draft: Draft
   write: WriteDraft
   selected: Job
+  created: (job: Job) => void
+  reuse: (text: string) => boolean
   show: (id: string) => void
   local: boolean
 }) {
-  const [panel, open] = useState<'routes' | 'design' | 'compare' | 'knowledge'>()
+  const [panel, open] = useState<'routes' | 'design' | 'compare' | 'knowledge' | 'desk'>()
   const { book, route, turns } = thread
   const close = () => open(undefined)
   const props = { thread, manage, close }
@@ -353,16 +358,16 @@ export function Toolbar({
         </button>
       )}
       <div className="grow" />
-      {selected.task.site && (
+      {(selected.task.site || selected.originalSite || selected.task.create) && (
         <>
           <button
-            className="flat knowledge-tab"
-            aria-label="项目知识库"
-            title="项目知识库"
-            onClick={() => open('knowledge')}
+            className="flat"
+            aria-label="项目工作台"
+            title="项目概况、任务、知识库与需求变更"
+            onClick={() => open('desk')}
           >
             <BookOpen />
-            <span>知识库</span>
+            <span>项目工作台</span>
           </button>
           <button className="flat" onClick={() => open('design')}>
             <Palette />
@@ -385,6 +390,17 @@ export function Toolbar({
             版本对比
           </button>
         </>
+      )}
+      {panel === 'desk' && (
+        <ProjectDesk
+          {...props}
+          path={paths}
+          locked={active(thread.latest) || selected !== thread.latest}
+          show={show}
+          created={created}
+          reuse={reuse}
+          open={open}
+        />
       )}
       {panel === 'knowledge' && <Knowledge turns={paths} close={close} />}
       {panel === 'routes' && <Routes {...props} show={show} />}

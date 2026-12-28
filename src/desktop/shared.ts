@@ -29,6 +29,7 @@ export type ImageModel = { provider: string; id: string; name: string; subscript
 export type Provider = import('../model-controls.js').LoginProvider
 export type Theme = 'light' | 'dark' | 'system'
 export type Job = {
+  revision?: import('../studio/changes.js').RevisionRecord
   tours?: import('../studio/tours.js').SavedTour[]
   firstPlayableAt?: number
   usage?: import('../storage/meter.js').UsageSummary
@@ -99,6 +100,12 @@ export type Expose = <K extends Exclude<keyof Desktop, 'authEvent' | 'track' | '
   handler: Desktop[K],
 ) => void
 export interface Desktop {
+  brief(id: string): Promise<import('../studio/changes.js').Brief>
+  planChange(
+    id: string,
+    change: import('../studio/changes.js').Revision,
+  ): Promise<import('../studio/changes.js').RevisionRecord>
+  applyChange(id: string, change: import('../studio/changes.js').RevisionRecord): Promise<Job | null>
   tours(id: string): Promise<import('../studio/tours.js').TourData>
   recordTour(
     id: string,

@@ -15,6 +15,7 @@ import { privateText } from '../adapters/project.js'
 import { annotation } from '../annotation.js'
 import { savedTourSchema, type SavedTour } from '../studio/tours.js'
 import type { Scenario } from '../browser/contracts.js'
+import { revisionLabel, revisionRecord, type RevisionRecord } from '../studio/changes.js'
 import { usageSchema } from '../storage/meter.js'
 import { framePath } from '../report/results.js'
 import { ledgerSchema, recordTrial, anonymous, suggestions } from './learning.js'
@@ -57,6 +58,7 @@ import {
 } from './inbox.js'
 
 const savedJob = z.object({
+  revision: revisionRecord.optional(),
   tours: z.array(savedTourSchema).max(24).optional().catch(undefined),
   firstPlayableAt: z.number().positive().optional(),
   usage: usageSchema.optional().catch(undefined),
@@ -115,7 +117,7 @@ export const savedState = z.object({
 })
 
 type LaunchOptions = {
-  addition?: { scenario: Scenario; digest: string }
+  addition?: { digest: string } & ({ scenario: Scenario } | { revision: RevisionRecord })
   images?: string[]
   parent?: string
   queue?: ReturnType<typeof followup>
@@ -382,6 +384,8 @@ export class Store {
       !['pin', 'title', 'mark', 'rename'].includes(action.kind)
     )
       throw Error('请先结束当前任务，再切换或调整分支。')
+    if (action.kind === 'card' && privateText.test(JSON.stringify(action)))
+      throw Error('记录中含有疑似凭据。')
     const next = manage(
       book,
       this.data.jobs.filter((j) => j.threadId === thread),
@@ -547,7 +551,7 @@ export class Store {
     }
     this.notify(job)
   }
-  promoteTour(source: Job, scenario: Scenario, digest: string) {
+  extend(source: Job, addition: NonNullable<LaunchOptions['addition']>) {
     if (this.active || source !== this.job(source.id) || !playable(source))
       throw Error('版本已变化，请重新验证。')
     const task = TaskSchema.parse(
@@ -557,12 +561,13 @@ export class Store {
           mode: 'local',
           rounds: 0,
           browser: source.task.browser,
-          feedback: '加入回归 · ' + scenario.id,
+          feedback:
+            'scenario' in addition ? '加入回归 · ' + addition.scenario.id : revisionLabel(addition.revision),
         },
         this.data.prefs,
       ),
     )
-    return this.launch(task, { parent: source.id, addition: { scenario, digest } })
+    return this.launch(task, { parent: source.id, addition })
   }
   fork(id: string, round: number) {
     if (this.active) throw Error('请等当前任务结束再开分支。')
@@ -606,6 +611,7 @@ export class Store {
         replace?.originalSite || replace?.task.site || source?.originalSite || source?.task.site || task.site,
       status: 'running',
       writeMode: policy.writeMode,
+      revision: addition && 'revision' in addition ? addition.revision : undefined,
       resumed: !!resume || undefined,
       forkRound,
       task,
@@ -632,7 +638,7 @@ export class Store {
       jobs = [previous, ...jobs.slice(1)]
     }
     const thread = job.threadId!
-    const book = advance(this.data.books?.[thread], job, !!replace)
+    const book = advance(this.data.books?.[thread], job, !!replace, jobs)
     if (demo && !book.title) book.title = '雾岬信号 · 试玩内置示例'
     const learning = this.data.prefs.learnFromRuns && !task.chat && !forkRound && task.mode !== 'init'
     const events: Experience[] = []
@@ -755,7 +761,8 @@ export class Store {
         (j) =>
           join(j.output, 'play') === task.site || (j.frozen?.site && join(j.output, 'input') === task.site),
       ),
-      regression: addition?.scenario,
+      regression: addition && 'scenario' in addition ? addition.scenario : undefined,
+      revision: job.revision,
       expectedInput: addition?.digest ?? input?.frozen?.digest,
       expectedSeed: input?.frozen?.seed,
       frozen: track((snapshot) => {

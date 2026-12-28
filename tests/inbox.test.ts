@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setImmediate as flush } from 'node:timers/promises'
 import type { RunHooks, Status } from '../src/core/contracts.js'
+import { entriesThrough, latestCards, type CardAction } from '../src/studio/journal.js'
 import { current, chain, playable, restoreBooks } from '../src/routes.js'
 import { defaults } from '../src/desktop/preferences.js'
 import type { Job } from '../src/desktop/shared.js'
@@ -349,6 +350,51 @@ test('只规划的任务没有假游戏产出；排队、分支、编辑分别�
   assert.deepEqual(edit.workflow?.knowledge, [])
   assert.equal(runs[3].hooks.conversation, undefined)
   await saved.stop()
+})
+
+test('项目台账继承到分叉点，兄弟隔离；拒绝过期提交、未验证和跨分支的证据', async (t) => {
+  const { store, runs, task, restore } = await studio(t)
+  const root = store.start(task)
+  runs[0].hooks.checkpoint?.(true)
+  runs[0].finish('passed')
+  await flush()
+  const op: CardAction = {
+    kind: 'card',
+    route: root.id,
+    tip: root.id,
+    revision: 0,
+    card: { kind: 'issue', priority: 'high', title: '输入没有反馈', detail: '第一次按键', state: 'open' },
+    reason: '',
+  }
+  const first = current(store.manage(root.id, op))
+  const id = first.journal![0].id
+  assert.throws(() => store.manage(root.id, op), /改变/)
+  const fork = current(store.manage(root.id, { kind: 'fork', id: root.id }))
+  assert.equal(fork.journal!.length, 1)
+  const done: CardAction = {
+    ...op,
+    revision: 1,
+    route: fork.id,
+    item: id,
+    reason: '对照点击后的画面',
+    card: { ...op.card, state: 'verified' },
+  }
+  assert.throws(() => store.manage(root.id, done), /关联/)
+  assert.throws(() => store.manage(root.id, { ...done, proof: randomUUID() }), /本分支/)
+  const result = store.manage(root.id, { ...done, proof: root.id })
+  assert.equal(latestCards(current(result).journal!)[0].card.state, 'verified')
+  const again = restore()
+  const main = current(again.manage(root.id, { kind: 'switch', id: root.id }))
+  assert.equal(latestCards(main.journal!)[0].card.state, 'open')
+  assert.deepEqual(entriesThrough(main.journal, []), [])
+  assert.deepEqual(entriesThrough(main.journal, [root]), first.journal)
+  const child = again.start(continueTask(root, '新内容', {}, defaults), root.id)
+  runs[1].finish('passed')
+  await flush()
+  const advanced = current(again.data.books![root.id])
+  again.manage(root.id, { ...op, route: advanced.id, tip: child.id, revision: advanced.journal!.length })
+  const past = current(again.manage(root.id, { kind: 'fork', id: root.id }))
+  assert.deepEqual(past.journal, first.journal)
 })
 
 test('重跑从原输入和父节点开始，编辑不污染兄弟、记忆或恢复记录', async (t) => {

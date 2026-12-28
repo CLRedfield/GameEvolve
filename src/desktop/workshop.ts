@@ -13,6 +13,7 @@ import { verifyTour } from '../studio/replay.js'
 import { scenarioFor, tourSchema, type SavedTour } from '../studio/tours.js'
 import type { Expose, Job } from './shared.js'
 import type { Store } from './store.js'
+import { registerProjects } from './projects.js'
 
 type Source = { job: Job; paths: Layout; project: Project }
 export type Study = Source & { site: string; digest: string; signal: AbortSignal }
@@ -80,8 +81,14 @@ export class Workshop {
   }
 }
 
-export function registerWorkshop(win: BrowserWindow, store: Store, expose: Expose) {
+export function registerWorkshop(
+  win: BrowserWindow,
+  store: Store,
+  expose: Expose,
+  confirmUnity: (site: string, project?: string) => Promise<boolean>,
+) {
   const workshop = new Workshop(store)
+  registerProjects(win, workshop, expose, confirmUnity)
   let capture: { id: string; recorder: Recorder; finished: Promise<void>; error?: string } | undefined
   const close = () => {
     workshop.cancel()
@@ -202,7 +209,7 @@ export function registerWorkshop(win: BrowserWindow, store: Store, expose: Expos
     if (project.scenarios.some((s) => s.id === scenario.id)) throw Error('已有同名回归路线，请另取名称。')
     if (project.scenarios.length >= 20) throw Error('已达到项目的 20 条路线限制。')
     if (project.questions.length) throw Error('原项目还需模型评审画面，不能用纯本地回放替代。')
-    return store.promoteTour(job, scenario, digest)
+    return store.extend(job, { scenario, digest })
   })
   return workshop
 }

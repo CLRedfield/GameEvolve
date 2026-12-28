@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdir, writeFile, readFile, readdir, realpath, rm } from 'node:fs/promises'
+import { reviseProject } from '../src/studio/revision.js'
 import { RegressionIndex } from '../src/core/regression.js'
 import { resourceReads, servedPath } from '../src/browser/site.js'
 import { emptyCapture } from '../src/browser/contracts.js'
@@ -314,6 +315,24 @@ test(
     assert.equal((await read(next)).production?.proofs.length, 2)
     const project = await read(next)
     assert.deepEqual(restoreProduction(project.production!, project).board.done, ['a', 'b'])
+    const source = randomUUID()
+    const revision = {
+      kind: 'acceptance' as const,
+      item: 'light',
+      after: '点亮并显示能量读数',
+      reason: '提供第二种反馈',
+    }
+    const edited = reviseProject(source, project, revision)
+    assert.deepEqual(edited.record.recheck, ['操作灯塔', '第二次挑战'])
+    assert.deepEqual(restoreProduction(edited.project.production!, edited.project).board.done, [])
+    const second = reviseProject(source, project, { ...revision, item: 'retry' })
+    assert.deepEqual(restoreProduction(second.project.production!, second.project).board.done, ['a'])
+    assert.notEqual(edited.record.fingerprint, second.record.fingerprint)
+    assert.deepEqual(edited.project.scenarios, project.scenarios)
+    assert.equal(project.production!.proofs.length, 2)
+    assert.equal(project.production!.design.items[0].acceptance, '点击后灯亮')
+    assert.throws(() => reviseProject(source, project, { ...revision, item: 'forgotten' }), /未找到/)
+    assert.throws(() => reviseProject(source, project, { ...revision, after: '点击后灯亮' }), /不同/)
     const run = JSON.parse(await readFile(join(next, 'run.json'), 'utf8'))
     assert.equal(run.status, 'passed')
     assert.equal(run.rounds.at(-1).captures.length, 3)

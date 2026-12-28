@@ -108,6 +108,15 @@ export async function execute(options: Options, deps: Dependencies): Promise<Sta
   if (opts.mode === 'pi' && !model) throw new Error('Pi 尚未配置')
   const video = opts.mode !== 'init' && (opts.video ?? true)
   let recipe = await settings(opts)
+  // A local branch label is not player feedback or a new style instruction.
+  if (deps.revision || deps.regression) opts.feedback = undefined
+  if (deps.revision) {
+    if (!recipe || opts.mode !== 'local' || deps.regression) throw Error('需求变更只能从独立的本地分支开始。')
+    const { reviseProject } = await import('../studio/revision.js')
+    const { project, record } = reviseProject(deps.revision.source, recipe, deps.revision.input)
+    if (record.fingerprint !== deps.revision.fingerprint) throw Error('原配置已经改变，请重新核对变更内容。')
+    recipe = project
+  }
   if (deps.regression) {
     if (!recipe || opts.mode !== 'local') throw Error('只有本地复测可以加入演示路线。')
     recipe = ProjectSchema.parse({ ...recipe, scenarios: [...recipe.scenarios, deps.regression] })

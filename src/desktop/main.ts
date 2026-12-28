@@ -184,7 +184,7 @@ function start() {
     return publicData
   })
   settingsIPC(win, root, store, expose, applyTheme, () => !!cancel)
-  const workshop = registerWorkshop(win, store, expose)
+  const workshop = registerWorkshop(win, store, expose, (site, project) => confirmUnity(site, project))
   expose('models', async () =>
     store.data.prefs.localOnly ? [] : (await import('../pi/index.js')).listModels(),
   )

@@ -1005,6 +1005,16 @@ export function Run({ onExport, job, show, reuse, created, blocked, viewing, con
             </button>
           </div>
         )}
+      {job.revision && (
+        <p className="study-message">
+          {job.checkpoint
+            ? '变更分支已建档。仅复测原有功能，新要求仍待实现和验收。'
+            : '未产生新的验收依据，旧版本仍在原分支。'}
+          <button className="flat" onClick={() => show(job.revision!.source)}>
+            查看原版本
+          </button>
+        </p>
+      )}
       <Receipts job={job} show={show} reuse={reuse} />
       {data && (
         <div className={'row artifacts wrap' + (adopt ? ' after-adoption' : '')}>

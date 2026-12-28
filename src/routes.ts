@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { cardAction, entriesThrough, entrySchema, reviseCard } from './studio/journal.js'
 import type { Job } from './desktop/shared.js'
 import type { Task } from './engine.js'
 
@@ -10,12 +11,23 @@ export const bookSchema = z.object({
   title: label.optional(),
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
-  routes: z.array(z.object({ id: key, name: label, tip: key, undo: z.array(key).default([]) })).min(1),
+  routes: z
+    .array(
+      z.object({
+        id: key,
+        name: label,
+        tip: key,
+        undo: z.array(key).default([]),
+        journal: z.array(entrySchema).max(512).optional(),
+      }),
+    )
+    .min(1),
   marks: z.record(key, label).default({}),
 })
 export type Book = z.infer<typeof bookSchema>
 export type Route = Book['routes'][number]
 export const actionSchema = z.discriminatedUnion('kind', [
+  cardAction,
   z.strictObject({ kind: z.enum(['switch', 'main', 'fork', 'rewind', 'restore']), id: key }),
   z.strictObject({ kind: z.enum(['title', 'rename', 'mark']), id: key, text: label }),
   z.strictObject({ kind: z.enum(['pin', 'archive']), value: z.boolean() }),
@@ -36,11 +48,26 @@ export function chain(index: Map<string, Job>, tip: string) {
 export function current(book: Book) {
   return book.routes.find((r) => r.id === book.current)!
 }
-export function branch(book: Book, tip: string, id = crypto.randomUUID() as string) {
-  book.routes.push({ id, name: '分支 ' + book.routes.length, tip, undo: [] })
+// Journal entries are immutable. Moving a tip only needs to copy the
+// structural fields; do not duplicate months of notes for every turn.
+function copyBook(book: Book): Book {
+  return { ...book, marks: { ...book.marks }, routes: book.routes.map((r) => ({ ...r, undo: [...r.undo] })) }
+}
+export function branch(book: Book, tip: string, id = crypto.randomUUID() as string, lineage?: Job[]) {
+  // The fork owns a copy of its journal. Entries from after a rewind
+  // remain in the parent, and are invisible outside their actual lineage.
+  const events = current(book)?.journal
+  const journal = lineage ? entriesThrough(events, lineage) : events
+  book.routes.push({
+    id,
+    name: '分支 ' + book.routes.length,
+    tip,
+    undo: [],
+    ...(journal?.length ? { journal: [...journal] } : {}),
+  })
   book.current = id
 }
-export function advance(existing: Book | undefined, job: Job, replace = false): Book {
+export function advance(existing: Book | undefined, job: Job, replace = false, jobs?: Job[]): Book {
   if (!existing)
     return {
       current: job.id,
@@ -48,14 +75,19 @@ export function advance(existing: Book | undefined, job: Job, replace = false): 
       marks: {},
       routes: [{ id: job.id, name: '主线', tip: job.id, undo: [] }],
     }
-  const book = structuredClone(existing)
+  const book = copyBook(existing)
   const route = current(book)
   book.archived = false
   if (replace) {
     route.undo.push(route.tip)
     route.tip = job.id
-  } else if (job.forkRound || route.tip !== job.parent) branch(book, job.id, job.id)
-  else route.tip = job.id
+  } else if (job.forkRound || job.revision || route.tip !== job.parent) {
+    const lineage =
+      jobs && job.parent && route.journal?.length
+        ? chain(new Map(jobs.map((j) => [j.id, j])), job.parent)
+        : undefined
+    branch(book, job.id, job.id, lineage)
+  } else route.tip = job.id
   return book
 }
 // Older installations have only parent pointers. Reconstruct every leaf,
@@ -85,7 +117,7 @@ export function restoreBooks(jobs: Job[], saved: Record<string, Book> = {}) {
 }
 export function manage(original: Book, jobs: Job[], input: Action) {
   const op = actionSchema.parse(input)
-  const book = structuredClone(original)
+  const book = copyBook(original)
   const route = current(book)
   const index = new Map(jobs.map((j) => [j.id, j]))
   const get = (id: string) => {
@@ -94,6 +126,10 @@ export function manage(original: Book, jobs: Job[], input: Action) {
     return r
   }
   switch (op.kind) {
+    case 'card':
+      if (op.route !== route.id) throw Error('当前分支已变化。')
+      route.journal = reviseCard(route.journal ?? [], op, chain(index, route.tip))
+      break
     case 'switch':
       book.current = get(op.id).id
       break
@@ -125,7 +161,7 @@ export function manage(original: Book, jobs: Job[], input: Action) {
         if (op.text) book.marks[op.id] = op.text
         else delete book.marks[op.id]
       }
-      if (op.kind === 'fork') branch(book, op.id)
+      if (op.kind === 'fork') branch(book, op.id, undefined, chain(index, op.id))
       if (op.kind === 'rewind' && route.tip !== op.id) {
         route.undo.push(route.tip)
         route.tip = op.id
@@ -152,6 +188,7 @@ export function playable(job: Job) {
 }
 
 export function creating(job: Job) {
+  if (job.revision?.recheck.length && job.checkpoint) return true
   const p = job.workflow?.production
   return (
     !!job.task.create &&

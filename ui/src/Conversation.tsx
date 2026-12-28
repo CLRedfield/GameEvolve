@@ -409,6 +409,8 @@ export function Conversation({
   return (
     <section className="conversation appear" aria-label="项目会话">
       <Toolbar
+        created={created}
+        reuse={reuse}
         thread={thread}
         selected={selected}
         manage={manage}

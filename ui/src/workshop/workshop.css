@@ -1,3 +1,107 @@
+.desk-tabs {
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.workshop .desk-tabs button {
+  padding: 9px 14px;
+  color: var(--mid);
+  white-space: nowrap;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.workshop .desk-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 600;
+  border-color: var(--accent);
+}
+.desk-heading strong {
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.desk-intro {
+  padding: 13px 0;
+  overflow-wrap: anywhere;
+}
+.desk-intro h3 {
+  font-size: 18px;
+  margin: 3px 0;
+  line-height: 1.55;
+}
+.desk-intro p,
+.desk-title span {
+  color: var(--mid);
+}
+.desk-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  background: var(--soft);
+  border-radius: 10px;
+}
+.desk-metrics button {
+  display: grid;
+  padding: 14px;
+  gap: 4px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--mid);
+}
+.desk-metrics strong {
+  font-size: 22px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.desk-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  text-align: left;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.desk-line .desk-title {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 5px;
+}
+.desk-title strong {
+  font-size: 14px;
+  font-weight: 560;
+}
+.desk-title span {
+  white-space: pre-wrap;
+}
+.desk-empty {
+  color: var(--muted);
+  text-align: center;
+  padding: 48px 8px;
+}
+.desk-before {
+  border-left: 3px solid var(--stroke);
+  padding-left: 12px;
+  color: var(--mid);
+}
+.card-edit {
+  display: grid;
+  gap: 12px;
+}
+.desk-detail {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.desk-detail summary,
+.card-edit summary {
+  cursor: pointer;
+  font-weight: 550;
+}
 dialog:has(.workshop) {
   width: min(900px, 96vw);
   max-height: 92vh;
