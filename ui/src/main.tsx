@@ -66,7 +66,7 @@ const dateFormat = new Intl.DateTimeFormat('zh-CN', {
 const caption = (job: Job) =>
   (job.parent && job.task.feedback) || job.task.goal || job.task.feedback || title(job)
 const projectOf = (j: Job) => j.originalSite || j.task.site
-const projectLabel = (j: Job) => leaf(projectOf(j)) || '仅聊天'
+const projectLabel = (j: Job) => j.workflow?.production?.design.title || leaf(projectOf(j)) || '仅聊天'
 function filterJobs(jobs: (Job & { searchLabel?: string })[], text: string) {
   const query = text.trim().toLowerCase()
   if (!query) return jobs
@@ -205,6 +205,7 @@ const savedCompose = z.object({
   feedback: z.string().max(requestLimit).optional(),
   mode: z.enum(['pi', 'local', 'init']),
   chat: z.boolean().optional(),
+  create: z.boolean().optional(),
   rounds: z.int().min(0).max(20).optional(),
   stopAfter: z.int().min(1).max(10).optional(),
   budgetMinutes: z.int().min(1).max(1440).optional(),
@@ -252,6 +253,7 @@ function loadCompose(prefs: Preferences, sites: string[], notice?: (text: string
     if (prefs.localOnly && form.mode === 'pi') {
       form.mode = 'local'
       delete form.chat
+      delete form.create
     }
     if (prefs.imageMode === 'off') form.imageMode = 'off'
     return form
@@ -459,7 +461,8 @@ function App() {
   const create = () => {
     const saved = loadCompose(prefs, sites)
     if (!parent && (task.goal || task.feedback) && (page === 'new' || saved)) return go('new')
-    compose(saved ?? blank(thread ? projectOf(thread.latest) : task.site))
+    const site = thread ? projectOf(thread.latest) : task.site
+    compose(saved ?? blank(sites.includes(site) ? site : ''))
   }
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
@@ -500,6 +503,7 @@ function App() {
             : {
                 ...blank(site),
                 mode: task.mode,
+                create: task.create,
                 goal: task.goal,
                 browser: task.browser,
                 rounds: task.rounds,
@@ -521,10 +525,12 @@ function App() {
       compose(blank(site))
     }
   }
+  const rememberSite = (site: string) =>
+    sync((s) => ({ ...s, sites: [site, ...s.sites.filter((x) => x !== site)].slice(0, 24) }))
   const pick = async (origin?: Job, draft?: Draft) => {
     const site = await api.chooseSite()
     if (!site) return
-    sync((s) => ({ ...s, sites: [site, ...s.sites.filter((x) => x !== site)].slice(0, 24) }))
+    rememberSite(site)
     if (!origin) return pickSite(site)
     const controls = draft?.controls ?? controlsFor(origin.task, prefs, models, true)
     compose(
@@ -772,9 +778,7 @@ function App() {
                   <UserRound />
                 </span>
                 <div>
-                  <strong>
-                    {prefs.localOnly ? '仅本地模式' : connected ? '已配置模型' : '连接模型'}
-                  </strong>
+                  <strong>{prefs.localOnly ? '仅本地模式' : connected ? '已配置模型' : '连接模型'}</strong>
                   <small>
                     {prefs.localOnly
                       ? '已禁用在线任务'
@@ -850,6 +854,7 @@ function App() {
                 models={models}
                 key={thread.route.id}
                 thread={thread}
+                onExport={rememberSite}
                 attach={(job, draft) => pick(job, draft)}
                 settings={() => configure(prefs.localOnly ? 'privacy' : 'account')}
                 manage={(action) => manage(thread.id, action)}
@@ -874,6 +879,17 @@ function App() {
                 set={set}
                 models={models}
                 busy={!!live || starting}
+                example={async () => {
+                  if (starting || live) return
+                  lock(true)
+                  try {
+                    const demo = await api.example()
+                    update(demo, undefined, true)
+                    go(demo.threadId ?? demo.id)
+                  } finally {
+                    lock(false)
+                  }
+                }}
                 onRun={launch}
                 alert={alert}
                 pick={() => pick()}

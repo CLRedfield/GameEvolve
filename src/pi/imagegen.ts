@@ -1,6 +1,7 @@
 import type { Api, ImageContent, Model } from '@earendil-works/pi-ai'
 import type { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { z } from 'zod'
+import { session } from '../storage/runtime.js'
 import { selectModel, type PiOptions } from './client.js'
 import { isApiConnection } from '../model-controls.js'
 import { apiFetch } from './api.js'
@@ -115,6 +116,7 @@ export async function generateWithPi(
     },
   )
   const response = await stream.result()
+  session.getStore()?.meter?.record(response.usage)
   signal.throwIfAborted()
   if (
     response.stopReason === 'aborted' ||

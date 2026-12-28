@@ -56,6 +56,6 @@ const target = z
 /** A per-experiment contract, never a permission inherited by the next message. */
 export const CriteriaSchema = z.strictObject({
   visual: z.boolean(),
-  targets: z.array(target).max(32),
+  targets: z.array(target).max(96),
 })
 export type Criteria = z.infer<typeof CriteriaSchema>

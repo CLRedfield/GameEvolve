@@ -4,6 +4,7 @@ import { CriteriaSchema } from '../core/targets.js'
 import { boardSchema } from './objectives.js'
 import { methodSchema } from './method.js'
 import { playUsageSchema } from './play-policy.js'
+import { productionSchema } from './production-schema.js'
 
 export const strategySchema = z.enum(['auto', 'direct', 'grill', 'plan'])
 export type Strategy = z.infer<typeof strategySchema>
@@ -37,6 +38,7 @@ export const questionSchema = z.strictObject({
 })
 export type Question = z.infer<typeof questionSchema>
 export const tools = [
+  'consult',
   'read',
   'analyze',
   'search',
@@ -75,6 +77,7 @@ export const trailSchema = z.strictObject({
 })
 export type Trail = z.infer<typeof trailSchema>
 export const workflowSchema = z.object({
+  production: productionSchema.optional(),
   board: boardSchema.optional(),
   guards: CriteriaSchema.optional(),
   unfinished: z.strictObject({ criteria: CriteriaSchema, visualChange: z.boolean() }).optional(),

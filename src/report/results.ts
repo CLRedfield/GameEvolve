@@ -399,7 +399,23 @@ async function load(path: string) {
     if (item.index !== r) return
     item.captures.forEach((capture, s) =>
       capture.frames.forEach((frame, f) => {
-        if (frame.image !== shotName(r, s, f)) return
+        if (frame.image !== shotName(r, s, f)) {
+          // An incremental run may reference its exact accepted parent. Resolve
+          // only a validated, same-position ancestor, never an arbitrary path.
+          if (item.parent === undefined || item.parent >= r) return
+          const parent = data.rounds[item.parent]
+          const route = parent?.captures[s]
+          if (
+            parent?.decision !== 'accepted' ||
+            route?.scenario !== capture.scenario ||
+            route.frames[f]?.step !== frame.step ||
+            route.frames[f].image !== frame.image
+          )
+            return
+          const original = names.get(shotName(item.parent, s, f))
+          if (original === frame.image) names.set(shotName(r, s, f), original)
+          return
+        }
         names.set(frame.image, frame.image)
         const target = item.visual?.previewFrame
         const proof = item.visual?.buttonProof
@@ -621,7 +637,7 @@ export async function summary(output: string): Promise<Summary> {
       const coverage = new Set(
         rounds.filter((r) => r.captures.length).map((r) => JSON.stringify(r.captures.map((c) => c.scenario))),
       )
-      if (coverage.size > 1 && stages && stages.length > 1) {
+      if (coverage.size > 1) {
         for (const item of previews)
           if (item.decision === 'rejected') item.forkBlock = '跨阶段回放场景不同，无法用同一基线重建'
       }

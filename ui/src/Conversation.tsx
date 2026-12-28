@@ -36,7 +36,7 @@ import { Reply } from './Reply.js'
 import type { Manage } from './threads.js'
 import { Guidance } from './Guidance.js'
 import { Run } from './Run.js'
-import { currentStep, LiveReply } from './RunActivity.js'
+import { Consumption, currentStep, LiveReply } from './RunActivity.js'
 import type { Draft, Thread, WriteDraft } from './threads.js'
 
 const time = new Intl.DateTimeFormat('zh-CN', {
@@ -48,6 +48,7 @@ const time = new Intl.DateTimeFormat('zh-CN', {
 })
 
 type Props = {
+  onExport: (site: string) => void
   attach: (job: Job, draft: Draft) => void
   settings: () => void
   models: import('./common.js').Model[]
@@ -287,6 +288,7 @@ function ResumeSettings({
 }
 
 export function Conversation({
+  onExport,
   attach,
   settings,
   thread,
@@ -666,6 +668,7 @@ export function Conversation({
                 </div>
                 {open && !job.task.chat ? (
                   <Run
+                    onExport={onExport}
                     job={
                       job.messages
                         ? {
@@ -689,26 +692,36 @@ export function Conversation({
                 ) : (
                   <Reply value={text} />
                 )}
+                {open && <Consumption job={job} />}
                 {open &&
-                  job.status === 'passed' &&
-                  job.workflow?.readonly &&
-                  job.workflow.strategy === 'plan' &&
+                  ((job.status === 'passed' && job.workflow?.readonly && job.workflow.strategy === 'plan') ||
+                    (job.status === 'partial' &&
+                      job.task.create &&
+                      job.workflow?.production &&
+                      !job.forkRound)) &&
                   !prefs.localOnly && (
                     <button
                       className="subtle retry"
                       title="切换到智能判断并填入执行要求，不会自动发送"
                       disabled={busy}
                       onClick={() => {
-                        if (!reuse('请按刚才的方案实施，并验证改动。'))
+                        if (
+                          !reuse(
+                            job.task.create
+                              ? '请沿用制作计划，继续未完成的内容并逐项试玩验收。'
+                              : '请按刚才的方案实施，并验证改动。',
+                          )
+                        )
                           return notify('输入框剩余字数不足，请先缩短草稿。')
                         write({
                           mode: 'pi',
+                          create: !!job.task.create,
                           strategy: 'auto',
                           rounds: (draft.rounds ?? prefs.rounds) === 0 ? 1 : draft.rounds,
                         })
                       }}
                     >
-                      按方案继续
+                      {job.status === 'partial' ? '继续未完成阶段' : '按方案继续'}
                     </button>
                   )}
                 {interrupted && job.workflow?.question && (

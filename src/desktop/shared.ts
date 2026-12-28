@@ -14,6 +14,7 @@ export type { QueueMessage, SkillInfo }
 export type Result = Awaited<ReturnType<typeof summary>> & {
   trend?: import('./trends.js').Trend
   exportable?: boolean
+  detached?: boolean
 }
 export type Model = {
   provider: string
@@ -28,6 +29,8 @@ export type ImageModel = { provider: string; id: string; name: string; subscript
 export type Provider = import('../model-controls.js').LoginProvider
 export type Theme = 'light' | 'dark' | 'system'
 export type Job = {
+  firstPlayableAt?: number
+  usage?: import('../storage/meter.js').UsageSummary
   id: string
   workflow?: Workflow
   originalSite?: string
@@ -87,6 +90,7 @@ export type SystemInfo = {
   electron: string
   platform: string
   userData: string
+  locationSource?: 'default' | 'environment' | 'preference'
   notifications: boolean
 }
 export interface Desktop {
@@ -100,6 +104,7 @@ export interface Desktop {
   manage(thread: string, action: Action): Promise<Book>
   retry(id: string, edit?: { goal?: string; feedback?: string }, options?: ResumeOptions): Promise<Job | null>
   snapshot(): Promise<Snapshot>
+  example(): Promise<Job>
   chooseSite(): Promise<string | null>
   sources(site: string): Promise<string[]>
   forget(site: string): Promise<void>
@@ -110,6 +115,7 @@ export interface Desktop {
   exportPrefs(): Promise<boolean>
   importPrefs(): Promise<Preferences | null>
   clearRecent(kind: 'sites' | 'jobs'): Promise<boolean>
+  chooseData(): Promise<string | undefined>
   openData(): Promise<void>
   inspectData(): Promise<StorageInfo>
   info(): Promise<SystemInfo>
@@ -164,6 +170,6 @@ export interface Desktop {
   frame(id: string, version: number, scene: number, step: number): Promise<string>
   buttonFrames(id: string, version: number, scene: number, step: number): Promise<string[]>
   reveal(id: string, kind: ArtifactKind): Promise<void>
-  preview(id: string, adopted?: boolean): Promise<void>
+  preview(id: string, adopted?: boolean | 'first'): Promise<void>
   exportProject(id: string): Promise<string | undefined>
 }

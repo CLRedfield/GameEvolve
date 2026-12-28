@@ -89,6 +89,7 @@ export function fingerprint(
 
 // All stages share one immutable starting snapshot and a single round budget.
 export class Journey {
+  regression?: import('./regression.js').RegressionIndex
   original: Sources = {}
   rounds: ReturnType<typeof round>[] = []
   stages: {

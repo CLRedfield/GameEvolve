@@ -53,6 +53,11 @@ export const nameOf = (job: Job) => {
   if (job.forkRound && job.status === 'partial') return '人工分支'
   if (job.status === 'partial' || job.status === 'passed') {
     if (job.task.mode !== 'init' && !job.task.chat) {
+      if (job.task.create) {
+        if (job.workflow?.strategy === 'plan' || job.task.strategy === 'plan')
+          return job.status === 'passed' ? '已完成策划' : '策划待补充'
+        return job.status === 'passed' ? '制作验收通过' : '未完成 · 可继续制作'
+      }
       if (job.workflow?.readonly || job.task.strategy === 'plan')
         return job.status === 'partial'
           ? '仅完成部分调查'

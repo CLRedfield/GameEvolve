@@ -22,7 +22,7 @@ export function search(files: Sources, query: string) {
   for (const [file, content] of Object.entries(files)) {
     const text = content.toLowerCase()
     const needle = query.toLowerCase()
-    for (let from = 0; from < text.length;) {
+    for (let from = 0; from < text.length; ) {
       const offset = text.indexOf(needle, from)
       if (offset < 0) break
       hits.push({ file, offset, fragment: content.slice(Math.max(0, offset - 90), offset + 220) })
@@ -113,12 +113,13 @@ export class Investigator {
     await save(join(this.out, 'discovery.json'), this.discovery)
     return this.discovery
   }
-  scene(spec: Scene, project: Project, guarded = false) {
+  scene(spec: Scene, project: Project, guarded = false, creating = false) {
     const base = spec.base ? project.scenarios.find((s) => s.id === spec.base) : project.scenarios[0]
     if (!base) throw Error('场景入口不存在：' + spec.base)
     if (
       spec.state &&
       spec.state !== '@auto' &&
+      !(creating && (spec.state === '@dom' || spec.state === 'render_game_to_text')) &&
       spec.state !== base.state &&
       !((spec.path ?? base.path) === this.view.path && this.discovery?.state_candidates.includes(spec.state))
     )
@@ -129,8 +130,9 @@ export class Investigator {
       step,
       ...(samples ?? []).map((sample) => ({ ...sample, probes: step.probes })),
     ])
-    if (sequence.length > 16 || new Set(sequence.map((s) => s.id)).size !== sequence.length)
-      throw Error('含追踪采样在内每个场景至多 16 步，步骤 ID 不得重复。')
+    const maxSteps = creating ? 64 : 16
+    if (sequence.length > maxSteps || new Set(sequence.map((s) => s.id)).size !== sequence.length)
+      throw Error('含追踪采样在内每个场景至多 ' + maxSteps + ' 步，步骤 ID 不得重复。')
     const steps = sequence.map(({ probes = [], delay, ...rest }) => {
       if (new Set(probes.map((p) => p.name)).size !== probes.length) throw Error('探针名不能重复。')
       const selectors = (optional: boolean) =>

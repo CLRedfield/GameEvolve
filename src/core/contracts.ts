@@ -1,6 +1,7 @@
 import { requestLimit } from '../messages.js'
 import { z } from 'zod'
 import { playModeSchema } from '../agent/play-policy.js'
+import { productionSchema, type StageProof } from '../agent/production-schema.js'
 import type { SkillProfile } from '../skill-options.js'
 import { ScenarioSchema, type View, type Capture, type Discovery } from '../browser/index.js'
 
@@ -74,6 +75,7 @@ export type FailureGate = z.infer<typeof failureGate>
 
 export const ProjectSchema = z
   .strictObject({
+    production: productionSchema.optional(),
     name: Name,
     goal: z.string().trim().min(1).max(requestLimit),
     style: StyleSchema,
@@ -126,10 +128,11 @@ export const ProjectSchema = z
 export type Project = z.infer<typeof ProjectSchema>
 const PathName = z.string().min(1).max(4096)
 export const OptionsSchema = z.strictObject({
+  create: z.boolean().optional(),
   playMode: playModeSchema.optional(),
   mode: z.enum(['pi', 'local', 'init']),
   access: z.enum(['auto', 'styles']).optional(),
-  site: PathName,
+  site: PathName.or(z.literal('')),
   output: PathName,
   config: PathName.optional(),
   goal: z.string().trim().min(1).max(requestLimit).optional(),
@@ -277,6 +280,7 @@ export interface DesignDraft {
 }
 
 export interface RunHooks {
+  usage?: (summary: import('../storage/meter.js').UsageSummary) => void
   repairDraft?: (digest: string) => Promise<DesignDraft | undefined>
   pendingReview?: () => Promise<
     | {
@@ -289,6 +293,8 @@ export interface RunHooks {
     | undefined
   >
   previewReady?: () => void
+  stageVerified?: (project: Project, engine: 'web' | 'unity') => Promise<void>
+  firstPlayable?: () => void
   references?: string[]
   progress?: (event?: RunProgress) => void
   origin?: string
@@ -327,6 +333,18 @@ export interface RunHooks {
 }
 
 export interface Dependencies extends RunHooks {
+  productionStage?: {
+    previous: Project
+    final: boolean
+    id: string
+    confirm: (evidence: Evidence) => void
+    verify: (
+      evidence: Evidence,
+      files: import('./edits.js').Sources,
+      changed: string[],
+      challenge: (test: import('../agent/production-schema.js').Challenge) => Promise<void>,
+    ) => Promise<StageProof>
+  }
   recoverRoute?: (evidence: Evidence) => Promise<Project['scenarios'] | undefined>
   prepareDesign?: (baseline: Evidence) => Promise<void>
   probeButton?: (steps: number, reserve: boolean) => boolean

@@ -1,3 +1,24 @@
+.usage {
+  margin-block: 10px;
+  color: var(--mid);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.usage > summary {
+  cursor: pointer;
+}
+.usage > p {
+  margin: 4px 0 0 14px;
+}
+.stage-play {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--mid);
+  font-size: 12px;
+  margin-top: 12px;
+}
 .conversation {
   height: 100%;
   display: grid;

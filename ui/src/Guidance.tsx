@@ -2,6 +2,7 @@ import { useStudio } from './Studio.js'
 import { useEffect, useState, type RefObject } from 'react'
 import {
   ArrowUp,
+  Gamepad2,
   FolderPlus,
   Plus,
   ArrowUpRight,
@@ -31,7 +32,7 @@ import {
   ImageMode,
   ArtReview,
 } from './ModelControls.js'
-import { snapshotOf } from '../../src/routes.js'
+import { creating, snapshotOf } from '../../src/routes.js'
 import { thinkingLabels } from '../../src/model-controls.js'
 import type { Preferences } from '../../src/desktop/preferences.js'
 import './guidance.css'
@@ -126,7 +127,8 @@ export function Guidance({
   const maxLength = live ? steeringLimit : requestLimit
   const accepts = live && job.task.mode === 'pi' && !job.task.chat && !job.forkRound
   const running = job.status === 'running'
-  const detached = !job.task.site
+  const create = !prefs.localOnly && (draft.create ?? creating(job))
+  const detached = !job.task.site && !job.task.create && !create
   const mode = detached
     ? 'chat'
     : prefs.localOnly
@@ -201,7 +203,7 @@ export function Guidance({
   const label = {
     followup: '加入队列',
     steer: '发送引导',
-    pi: planning ? '制定计划' : !rounds ? '仅评审' : repeat ? '按配置继续' : '继续迭代',
+    pi: planning ? '制定计划' : !rounds ? '仅评审' : create ? '继续制作' : repeat ? '按配置继续' : '继续迭代',
     chat: '发送问题',
     local: '开始本地检查',
   }[delivery]
@@ -272,6 +274,7 @@ export function Guidance({
           text,
           {
             chat: mode === 'chat',
+            create: mode === 'pi' && create,
             mode: mode === 'local' ? 'local' : 'pi',
             skillOptions: mode === 'pi' ? skillOptions : undefined,
             rounds: mode === 'pi' ? rounds : undefined,
@@ -296,6 +299,7 @@ export function Guidance({
       write(
         {
           text: '',
+          create: undefined,
           ...((!live || queued) &&
             draft.fixed &&
             controls.playMode && {
@@ -597,23 +601,53 @@ export function Guidance({
                 <>
                   {attachments.picker}
                   {detached ? (
-                    <button className="flat attach-project" onClick={attach} disabled={blocked || busy}>
-                      <FolderPlus />
-                      选择项目
-                    </button>
+                    <>
+                      <button className="flat attach-project" onClick={attach} disabled={blocked || busy}>
+                        <FolderPlus />
+                        选择项目
+                      </button>
+                      {!prefs.localOnly && (
+                        <button
+                          className="flat"
+                          disabled={busy || blocked}
+                          onClick={() => {
+                            write({
+                              mode: 'pi',
+                              create: true,
+                              rounds: rounds || 1,
+                              text: text || '按刚才讨论的构想，从空白 Web 工程开始制作游戏。',
+                            })
+                            input.current?.focus()
+                          }}
+                        >
+                          <Gamepad2 /> 创造游戏
+                        </button>
+                      )}
+                    </>
                   ) : !prefs.localOnly ? (
                     <ModePicker
-                      value={mode === 'pi' ? (planning ? 'plan' : rounds === 0 ? 'review' : 'pi') : mode}
+                      value={
+                        mode === 'pi'
+                          ? planning
+                            ? 'plan'
+                            : rounds === 0
+                              ? 'review'
+                              : create
+                                ? 'create'
+                                : 'pi'
+                          : mode
+                      }
                       localOnly={prefs.localOnly}
                       disabled={busy}
                       onChange={(next) => {
                         write({
                           mode: next === 'chat' || next === 'local' ? next : 'pi',
+                          create: next === 'create' || (next === 'plan' && create),
                           strategy: next === 'plan' ? 'plan' : planning ? 'auto' : draft.strategy,
                           rounds:
                             next === 'review'
                               ? 0
-                              : next === 'pi' && !rounds
+                              : (next === 'pi' || next === 'create') && !rounds
                                 ? prefs.rounds || 1
                                 : draft.rounds,
                         })

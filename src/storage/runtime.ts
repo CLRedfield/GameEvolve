@@ -4,9 +4,16 @@ import { freemem } from 'node:os'
 import { join } from 'node:path'
 import { statfs, writeFile, readFile, rename, unlink } from 'node:fs/promises'
 import { plainPath, storage } from './layout.js'
+import { Meter, describeUsage, type UsageSummary } from './meter.js'
 import { policies, type Policy } from './policy.js'
 
-type Session = { origin: string; policy: Policy; consume: () => void; remaining?: () => number }
+type Session = {
+  origin: string
+  policy: Policy
+  consume: () => void
+  remaining?: () => number
+  meter?: Meter
+}
 export const session = new AsyncLocalStorage<Session>()
 
 // One heavy task across the CLI and desktop. Claim an abandoned lock by
@@ -49,6 +56,7 @@ export async function resources<T>(
   signal: AbortSignal,
   log: (msg: string) => void,
   run: (signal: AbortSignal) => Promise<T>,
+  observe?: (usage: UsageSummary) => void,
 ) {
   if (!storage) return run(signal)
   const { root } = storage
@@ -56,8 +64,8 @@ export async function resources<T>(
   const release = await acquire(root)
   const local = new AbortController()
   const combined = AbortSignal.any([local.signal, signal])
+  const meter = new Meter(limits.maxCalls, observe)
   let low = 0,
-    calls = 0,
     checking = false
   const check = async (initial = false) => {
     if (checking) return
@@ -79,11 +87,7 @@ export async function resources<T>(
   }
   function consume() {
     combined.throwIfAborted()
-    if (calls >= limits.maxCalls) {
-      stop(Error('已达本次模型调用上限 ' + limits.maxCalls + '，未发起更多请求。'))
-      combined.throwIfAborted()
-    }
-    calls++
+    meter.consume()
   }
   let timer: NodeJS.Timeout | undefined
   try {
@@ -92,7 +96,7 @@ export async function resources<T>(
     timer = setInterval(() => void check().catch(stop), 3000)
     timer.unref()
     const result = await session.run(
-      { origin, policy: limits, consume, remaining: () => limits.maxCalls - calls },
+      { origin, policy: limits, consume, remaining: meter.remaining, meter },
       () => run(combined),
     )
     combined.throwIfAborted()
@@ -100,6 +104,7 @@ export async function resources<T>(
   } finally {
     clearInterval(timer)
     await release()
-    if (calls) log('模型调用 ' + calls + ' / ' + limits.maxCalls)
+    const summary = meter.snapshot()
+    if (summary.calls) log(describeUsage(summary))
   }
 }

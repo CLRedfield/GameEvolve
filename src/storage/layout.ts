@@ -1,9 +1,65 @@
-import { existsSync, lstatSync, mkdirSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { writeAtomic } from './files.js'
 
 export const windowsHome = 'D:\\GameEvolve'
+const settingsRoot = () => join(process.env.LOCALAPPDATA || homedir(), 'GameEvolve')
+const preference = () => join(settingsRoot(), 'location.json')
+
+// Both entry points resolve the same profile before loading Pi or Electron.
+// An explicitly selected drive going offline must not fork the user's history.
+export function dataLocation() {
+  const override = process.env.GAMEEVOLVE_HOME
+  if (override) return { home: checkedHome(override), source: 'environment' as const }
+  const file = plainPath(preference())
+  if (existsSync(file)) {
+    const value = JSON.parse(readFileSync(file, 'utf8'))
+    const home = checkedHome(value.home)
+    if (!existsSync(home))
+      throw Error('找不到选定的数据目录：' + home + '。请接入该磁盘，或设置 GAMEEVOLVE_HOME。')
+    return { home, source: 'preference' as const }
+  }
+  const local = join(settingsRoot(), 'Data')
+  const home =
+    process.platform !== 'win32'
+      ? join(homedir(), '.gameevolve')
+      : existsSync(windowsHome) || (!existsSync(local) && existsSync(dirname(windowsHome)))
+        ? windowsHome
+        : local
+  return { home, source: 'default' as const }
+}
+
+export function checkedHome(path: string) {
+  if (
+    typeof path !== 'string' ||
+    !isAbsolute(path) ||
+    !relative(dirname(resolve(path)), resolve(path)) ||
+    (process.platform === 'win32' && !/^[a-z]:[\\/]/i.test(path))
+  )
+    throw Error('请选择本机磁盘上的独立数据文件夹。')
+  return plainPath(resolve(path))
+}
+
+export async function selectHome(path: string) {
+  if (process.env.GAMEEVOLVE_HOME) throw Error('当前由 GAMEEVOLVE_HOME 指定数据目录。')
+  const home = checkedHome(path)
+  if (storage && home !== storage.root && (inside(storage.root, home) || inside(home, storage.root)))
+    throw Error('新的数据目录不能与当前目录相互包含。')
+  if (existsSync(home) && !isProfile(home))
+    throw Error('目标已存在且不是 GameEvolve 数据目录，请选择其他位置。')
+  prepare(home)
+  directory(settingsRoot())
+  await writeAtomic(plainPath(preference()), JSON.stringify({ home }))
+}
+
+export function isProfile(home: string) {
+  const { desktop, agent, runs, objects } = layout(home)
+  return [desktop, agent, runs, objects].every((dir) =>
+    lstatSync(plainPath(dir), { throwIfNoEntry: false })?.isDirectory(),
+  )
+}
 export function inside(root: string, target: string) {
   const part = relative(root, target)
   return !isAbsolute(part) && part !== '..' && !part.startsWith('..' + sep)
@@ -61,11 +117,7 @@ export function requireOutput(path: string) {
 
 // Only the two product entry points set the process-wide runtime. Library
 // consumers that supply their own output directory never mutate OS settings.
-export function initialize() {
-  const base = process.platform === 'win32' ? windowsHome : join(homedir(), '.gameevolve')
-  const home = process.env.GAMEEVOLVE_HOME || base
-  if (!isAbsolute(home) || (process.platform === 'win32' && !inside(base, home)))
-    throw Error('数据位置必须在 ' + base + ' 内')
+function prepare(home: string) {
   const paths = layout(home)
   try {
     const fresh = !existsSync(paths.root)
@@ -87,6 +139,11 @@ export function initialize() {
   } catch (e) {
     throw Error('不能使用 ' + paths.root + '，请检查磁盘和目录权限。不会改用其他位置。' + String(e))
   }
+  return paths
+}
+
+export function initialize() {
+  const paths = prepare(dataLocation().home)
   process.env.TEMP = process.env.TMP = process.env.TMPDIR = paths.temp
   process.env.PI_CODING_AGENT_DIR = paths.agent
   process.env.XDG_CACHE_HOME = join(paths.root, 'Cache')

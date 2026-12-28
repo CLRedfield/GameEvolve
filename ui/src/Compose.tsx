@@ -58,6 +58,23 @@ const ideas = [
   },
   { name: '打磨操作反馈', icon: AudioWaveform, text: '按钮按下去像没反应。怎么区分输入延迟和视觉反馈不够？' },
 ]
+const creationIdeas = [
+  {
+    name: '潮汐解谜',
+    icon: Gamepad2,
+    text: '做一款潮汐解谜游戏。让涨落潮改变通行路线，后面的谜题要用到前面发现的规律。',
+  },
+  {
+    name: '经营夜市',
+    icon: MessagesSquare,
+    text: '我想经营一家夜市小店。备货、客人的口味和临时天气都影响当晚的选择。',
+  },
+  {
+    name: '战术防守',
+    icon: Palette,
+    text: '设计一款能反复挑战的战术防守游戏，用有限资源组合出不同打法，不靠单纯堆血量增加难度。',
+  },
+]
 const suggestions = [
   {
     name: '统一美术风格',
@@ -87,6 +104,7 @@ type Props = {
   settings: () => void
   busy: boolean
   onRun: (t: Task, images?: string[]) => void
+  example: () => void
   alert: (m: string) => void
   parent?: string
 }
@@ -102,6 +120,7 @@ export function Compose({
   settings,
   busy,
   onRun,
+  example,
   alert,
   parent,
 }: Props) {
@@ -139,24 +158,28 @@ export function Compose({
   const controls = controlsFor(t, prefs, models, false)
   const input = useRef<HTMLTextAreaElement>(null)
   const pi = t.mode === 'pi',
+    create = !!(pi && t.create),
     chat = !!(pi && t.chat),
     planning = pi && !chat && t.strategy === 'plan',
     init = t.mode === 'init',
     hasConfig = !!t.config && !init && !chat
   const review = pi && !chat && !planning && t.rounds === 0
   const autoChat =
-    pi && !t.site && !planning && !review && !t.config && (!t.strategy || t.strategy === 'auto')
+    pi && !create && !t.site && !planning && !review && !t.config && (!t.strategy || t.strategy === 'auto')
   const discussing = chat || autoChat
   const attachments = useImages(pi, parent ?? 'new', busy)
   const connected = models.some(selectable)
   const textChat = !!discussing && !attachments.pending
-  const mode: SendMode = chat ? 'chat' : planning ? 'plan' : review ? 'review' : t.mode
+  const mode: SendMode = create ? 'create' : chat ? 'chat' : planning ? 'plan' : review ? 'review' : t.mode
   const localScan = !pi && !init && !hasConfig
   const changeMode = (next: SendMode) => {
-    const auto = next === 'pi'
+    const auto = next === 'pi' || next === 'create'
     update({
       mode: next === 'local' || next === 'init' ? next : 'pi',
       chat: next === 'chat',
+      create: next === 'create' || (next === 'plan' && create) || undefined,
+      ...(next === 'create' &&
+        !t.site && { entry: 'index.html', edit: undefined, state: undefined, config: undefined }),
       strategy: next === 'plan' ? 'plan' : auto && t.strategy !== 'plan' ? t.strategy : 'auto',
       rounds: next === 'review' ? 0 : auto && t.rounds === 0 ? prefs.rounds || 1 : t.rounds,
     })
@@ -200,7 +223,7 @@ export function Compose({
       settings()
       return
     }
-    if (!t.site && (!discussing || !t.goal?.trim())) {
+    if (!create && !t.site && (!discussing || !t.goal?.trim())) {
       if (discussing) {
         input.current?.focus()
         if (!connected) settings()
@@ -266,6 +289,7 @@ export function Compose({
     }
     if (pi)
       Object.assign(payload, {
+        create: create || undefined,
         goal: t.goal?.trim() || undefined,
         strategy: t.strategy,
         playMode: t.playMode,
@@ -309,7 +333,7 @@ export function Compose({
     onRun(payload, attachments.images)
   }
   const buttonText =
-    !t.site && !discussing
+    !t.site && !discussing && !create
       ? '选择要运行的项目'
       : init
         ? '生成配置'
@@ -323,23 +347,35 @@ export function Compose({
                 ? '制定计划'
                 : review
                   ? '开始评审'
-                  : '发送'
-  const headline = init
-    ? '为游戏生成回放配置'
-    : !pi
-      ? '检查游戏运行情况'
-      : chat
-        ? '想聊点什么？'
-        : planning
-          ? '想先弄清楚什么？'
-          : review
-            ? '想重点看看哪里？'
-            : parent
-              ? '接下来，想做什么？'
-              : t.site
-                ? '想改进游戏的哪个地方？'
-                : '今天想做点什么？'
-  const projectName = !t.site ? '选择项目' : parent && leaf(t.site) === 'play' ? '保留版' : leaf(t.site)
+                  : create
+                    ? '开始制作'
+                    : '发送'
+  const headline = create
+    ? planning
+      ? '先为游戏制定计划'
+      : '想做一款什么游戏？'
+    : init
+      ? '为游戏生成回放配置'
+      : !pi
+        ? '检查游戏运行情况'
+        : chat
+          ? '想聊点什么？'
+          : planning
+            ? '想先弄清楚什么？'
+            : review
+              ? '想重点看看哪里？'
+              : parent
+                ? '接下来，想做什么？'
+                : t.site
+                  ? '想改进游戏的哪个地方？'
+                  : '今天想做点什么？'
+  const projectName = !t.site
+    ? create
+      ? '空白 Web 工程'
+      : '选择项目'
+    : parent && leaf(t.site) === 'play'
+      ? '保留版'
+      : leaf(t.site)
   const menu = (name: string) => open(name === popup ? '' : name)
   const playControl = pi && !chat && (
     <PlayControl
@@ -381,20 +417,22 @@ export function Compose({
                 }
               }}
               placeholder={
-                discussing
-                  ? chat
-                    ? '问个问题，或一起推敲游戏设计…'
-                    : '聊聊游戏想法，或选择项目让我动手…'
-                  : hasConfig
-                    ? '沿用配置目标，或输入新的改进方向…'
-                    : planning
-                      ? '描述想调查的问题或待规划的功能，不改项目…'
-                      : review
-                        ? '描述想检查的地方，只评审、不修改…'
-                        : '说说你想要的变化，输入 $ 选择技能…'
+                create
+                  ? '说说玩家要做什么，或写下一句灵感。玩法、内容量和制作阶段会按需规划…'
+                  : discussing
+                    ? chat
+                      ? '问个问题，或一起推敲游戏设计…'
+                      : '聊聊游戏想法，或选择项目让我动手…'
+                    : hasConfig
+                      ? '沿用配置目标，或输入新的改进方向…'
+                      : planning
+                        ? '描述想调查的问题或待规划的功能，不改项目…'
+                        : review
+                          ? '描述想检查的地方，只评审、不修改…'
+                          : '说说你想要的变化，输入 $ 选择技能…'
               }
               rows={2}
-              aria-label={discussing ? '问题' : '迭代目标'}
+              aria-label={create ? '游戏构想' : discussing ? '问题' : '迭代目标'}
             />
           ) : (
             <div className="introtext">
@@ -438,7 +476,7 @@ export function Compose({
                 <ArtReview
                   value={controls.visualReview ?? prefs.visualReview}
                   set={(visualReview) => update({ visualReview })}
-                  direct={prefs.writeMode === 'direct'}
+                  direct={!create && prefs.writeMode === 'direct'}
                 />
               )}
               {pi && !chat && !planning && !review && (
@@ -536,7 +574,7 @@ export function Compose({
               disabled={
                 busy ||
                 attachments.loading ||
-                (pi && connected && (!t.site ? discussing : !hasConfig) && !t.goal?.trim())
+                (pi && connected && (!t.site ? discussing || create : !hasConfig) && !t.goal?.trim())
               }
             >
               <ArrowUp size={21} strokeWidth={2.4} />
@@ -555,18 +593,27 @@ export function Compose({
             <ChevronDown />
           </button>
           <span className="context-note" title={t.site}>
-            {discussing
-              ? t.site
-                ? '仅聊天，不读取项目'
-                : '未选项目时仅聊天'
-              : (t.site ? (unity ? 'Unity' : 'Web') + ' · ' : '') +
-                (init || localScan
-                  ? '只在本机检查，不改原项目'
-                  : planning || review
-                    ? '只读，不改游戏'
-                    : writeNotice)}
+            {create
+              ? planning
+                ? '先出策划，不制作游戏'
+                : '独立制作 · 不写回原目录'
+              : discussing
+                ? t.site
+                  ? '仅聊天，不读取项目'
+                  : '未选项目时仅聊天'
+                : (t.site ? (unity ? 'Unity' : 'Web') + ' · ' : '') +
+                  (init || localScan
+                    ? '只在本机检查，不改原项目'
+                    : planning || review
+                      ? '只读，不改游戏'
+                      : writeNotice)}
           </span>
           <div className="grow" />
+          {autoChat && !chat && !prefs.localOnly && (
+            <button className="flat" onClick={() => changeMode('create')}>
+              <Gamepad2 /> 创造游戏
+            </button>
+          )}
           {pi && !connected && !parent && (
             <button className="flat offline" onClick={() => changeMode('local')}>
               试试本地检查 <ArrowRight />
@@ -580,7 +627,7 @@ export function Compose({
         )}
         {pi && !t.goal && !parent && prefs.suggestions && (
           <div className="suggestions row">
-            {(discussing ? ideas : suggestions).map(({ icon: Icon, name, text }) => (
+            {(create ? creationIdeas : discussing ? ideas : suggestions).map(({ icon: Icon, name, text }) => (
               <button
                 key={name}
                 title={text}
@@ -594,6 +641,14 @@ export function Compose({
               </button>
             ))}
           </div>
+        )}
+        {!t.goal && !t.site && !parent && !create && !chat && (
+          <button className="resume-last" type="button" onClick={example} disabled={busy}>
+            <Gamepad2 />
+            <span>雾岬信号</span>
+            <small>体验本地复测 · 无需登录</small>
+            <ArrowRight />
+          </button>
         )}
         {recent && !t.goal && !parent && pi && (
           <button className="resume-last" onClick={recent.show}>

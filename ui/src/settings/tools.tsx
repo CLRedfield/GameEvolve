@@ -31,6 +31,7 @@ function size(bytes: number) {
 }
 export function useTools({ state, draft: p, busy, onClear, report, replace }: Props) {
   const [info, about] = useState<SystemInfo>()
+  const [nextHome, setNextHome] = useState('')
   const [scan, display] = useState<StorageInfo>()
   const [tests, show] = useState<Diagnostic[]>()
   const [action, pending] = useState('')
@@ -70,7 +71,8 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
   const storage: Item[] = [
     {
       label: '数据目录',
-      note: '副本、历史记录、技能和缓存都保存在这里，不占用原工程目录。',
+      note: nextHome ? '下次启动使用：' + nextHome : info?.locationSource === 'environment'
+        ? '由 GAMEEVOLVE_HOME 指定。' : '切换资料库下次启动生效，原有会话、账号和文件留在原目录。',
       keywords: '输出 保存 工作空间',
       stack: true,
       control: (
@@ -80,6 +82,15 @@ export function useTools({ state, draft: p, busy, onClear, report, replace }: Pr
             <FolderOpen />
             打开目录
           </button>
+          {info && info.locationSource !== 'environment' && (
+            <button className="subtle" disabled={!!action || busy}
+              onClick={() => perform('location', async () => {
+                const next = await api.chooseData()
+                if (next) setNextHome(next)
+              })}>
+              切换资料库
+            </button>
+          )}
         </div>
       ),
     },

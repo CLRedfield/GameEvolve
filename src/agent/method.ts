@@ -16,11 +16,12 @@ export type Method = z.infer<typeof methodSchema>
 export function resolveMethod(
   choice: Method = {},
   pinned: SkillProfile | undefined,
-  visual: boolean,
+  visual: boolean | 'initial',
   locked: boolean,
   localOnly = false,
 ) {
-  const scope = visual ? (pinned?.visualScope ?? (localOnly ? undefined : pinned?.visualDefault)) : undefined
+  const scope =
+    visual === true ? (pinned?.visualScope ?? (localOnly ? undefined : pinned?.visualDefault)) : undefined
   if (locked && choice.art === 'redirect') throw Error('方向已锁定，不能重新定稿。')
   const layouts = { small: 'preserve', balanced: 'local', large: 'recompose' } as const
   const layout = scope ? layouts[scope] : (choice.layout ?? 'preserve')
@@ -33,14 +34,19 @@ export function resolveMethod(
     interaction: choice.interaction ?? 'preserve',
     rules: choice.rules ?? 'preserve',
   }
-  if (!visual && (layout !== 'preserve' || method.art !== 'preserve' || method.assets !== 'reuse'))
-    throw Error('视觉变化需要开启画面对照；纯逻辑改动可以独立选择代码编辑方式。')
-  const visualScope: VisualScope | undefined = !visual
-    ? undefined
-    : layout === 'recompose'
-      ? 'large'
-      : layout === 'local' || method.art !== 'preserve' || method.assets !== 'reuse'
-        ? 'balanced'
-        : 'small'
+  // There is no prior layout to protect on the stock blank entry. This
+  // exception does not grant asset generation, art redirection or a pass.
+  if (visual === 'initial' && (method.art === 'redirect' || method.assets !== 'reuse'))
+    throw Error('首次制作请沿用已确认的策划和可用素材，或另行选择美术对照。')
+  if (visual === false && (layout !== 'preserve' || method.art !== 'preserve' || method.assets !== 'reuse'))
+    throw Error('视觉变化需要开启画面对照；纯逻辑改动请用 layout=preserve、art=preserve、assets=reuse。')
+  const visualScope: VisualScope | undefined =
+    visual !== true
+      ? undefined
+      : layout === 'recompose'
+        ? 'large'
+        : layout === 'local' || method.art !== 'preserve' || method.assets !== 'reuse'
+          ? 'balanced'
+          : 'small'
   return { method, visualScope }
 }

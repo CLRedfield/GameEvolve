@@ -35,17 +35,23 @@ export async function replayAll(
   out: string,
   label: string,
   signal?: AbortSignal,
-  options?: { concurrent: boolean; captured?: ReplayOptions['captured'] },
+  options?: {
+    concurrent: boolean
+    workers?: number
+    indices?: number[]
+    captured?: ReplayOptions['captured']
+  },
 ) {
-  const folders = scenes.map((_, n) => 'evidence/' + label + '/' + n + '/')
+  const folders = scenes.map((_, n) => 'evidence/' + label + '/' + (options?.indices?.[n] ?? n) + '/')
   const destinations = folders.map((f) => join(out, f))
   signal?.throwIfAborted()
   const captures: Capture[] = []
   if (game.replayBatch) captures.push(...(await game.replayBatch(root, scenes, destinations)))
   else {
     // Only the Web adapter gives every scene a separate, offline context.
-    // Join both contexts before the workspace may be reverted, even on abort.
-    const width = options?.concurrent && game instanceof Browser ? 2 : 1
+    // Join all contexts before the workspace may be reverted, even on abort.
+    const width =
+      options?.concurrent && game instanceof Browser ? Math.max(1, Math.min(4, options.workers ?? 2)) : 1
     for (let i = 0; i < scenes.length; i += width) {
       signal?.throwIfAborted()
       const pair = await Promise.allSettled(

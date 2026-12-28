@@ -1,10 +1,13 @@
 {
   "name": "gameevolve",
   "productName": "GameEvolve",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "main": "dist/src/desktop/main.js",
+  "imports": {
+    "#version": "./package.json"
+  },
   "bin": {
     "gameevolve": "dist/src/cli.js"
   },

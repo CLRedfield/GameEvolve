@@ -13,6 +13,7 @@ import { join, resolve, dirname, isAbsolute, basename } from 'node:path'
 import { z } from 'zod'
 import { privateText } from '../adapters/project.js'
 import { annotation } from '../annotation.js'
+import { usageSchema } from '../storage/meter.js'
 import { framePath } from '../report/results.js'
 import { ledgerSchema, recordTrial, anonymous, suggestions } from './learning.js'
 import { type Experience } from '../agent/experience.js'
@@ -54,6 +55,8 @@ import {
 } from './inbox.js'
 
 const savedJob = z.object({
+  firstPlayableAt: z.number().positive().optional(),
+  usage: usageSchema.optional().catch(undefined),
   delivery: deliverySchema.optional(),
   storageNotice: z.string().optional(),
   evidenceExpired: z.boolean().optional(),
@@ -283,6 +286,9 @@ export class Store {
       this.commit({ lessons: [...all, item] })
     }
     return (this.data.lessons ?? []).filter((item) => item.scope !== 'project' || item.project === project)
+  }
+  bundled(site: string) {
+    return !!site && inside(join(this.root, 'resources', 'example'), site)
   }
   remember(path: string) {
     this.commit({ sites: [path, ...this.data.sites.filter((s) => s !== path)].slice(0, 24) })
@@ -529,13 +535,16 @@ export class Store {
   }
   private launch(task: Task, { parent, queue, forkRound, replace, resume, images }: LaunchOptions) {
     if (
-      !(task.chat && !task.site) &&
+      !((task.chat || task.create) && !task.site) &&
       (!isAbsolute(task.site) || resolve(task.site) === dirname(resolve(task.site)))
     )
       throw Error('请选择 Web 游戏目录或 Unity 工程根目录')
     const source = parent ? this.job(parent) : undefined
     const outputBase = storage?.runs ?? (queue ? source?.outputBase : this.data.outputBase)
     const policy = policies.parse(this.data.prefs)
+    const demo = this.bundled(task.site)
+    if (task.create || demo || (source?.originalSite && storage && inside(storage.root, source.originalSite)))
+      policy.writeMode = 'isolate'
     const path = outputFor(task.site)
     const id = randomUUID()
     const job: Job = {
@@ -555,6 +564,8 @@ export class Store {
       messages: queue?.waiting,
       parent,
     }
+    if (demo) job.originalSite = join(job.output, '雾岬信号')
+    if (task.create && !job.originalSite) job.originalSite = join(job.output, '新游戏')
     // Commit the transfer atomically. If the write fails the original messages
     // remain recoverable drafts; a restart never auto-submits anything.
     let jobs = this.data.jobs
@@ -570,6 +581,7 @@ export class Store {
     }
     const thread = job.threadId!
     const book = advance(this.data.books?.[thread], job, !!replace)
+    if (demo && !book.title) book.title = '雾岬信号 · 试玩内置示例'
     const learning = this.data.prefs.learnFromRuns && !task.chat && !forkRound && task.mode !== 'init'
     const events: Experience[] = []
     const controller = new AbortController()
@@ -628,6 +640,10 @@ export class Store {
     this.pending = execute(task, job.output, this.root, controller.signal, emit, {
       sealed: (version, status) => this.publishVersion(job, version, status, controller.signal),
       references,
+      usage: track((value) => {
+        job.usage = value
+        this.notify(job)
+      }),
       progress: (event) => {
         if (attached() && !controller.signal.aborted) this.progress?.(job.id, event)
       },
@@ -700,6 +716,9 @@ export class Store {
         job.checkpoint = ok
         this.save()
       }),
+      firstPlayable: () => {
+        if (attached()) job.firstPlayableAt = Date.now()
+      },
       previewReady: () => {
         if (attached()) job.visualPreview = true
       },
@@ -837,7 +856,7 @@ export class Store {
     signal: AbortSignal,
   ) {
     const original = job.originalSite!
-    if (job.forkRound || inside(storage!.root, original)) return
+    if (job.task.create || job.forkRound || this.bundled(original) || inside(storage!.root, original)) return
     const source = this.data.jobs.find(
       (old) => old.originalSite === original && join(old.output, 'play') === job.task.site,
     )
@@ -913,6 +932,8 @@ export class Store {
   }
   async manualPlan(id: string, undo: boolean) {
     const job = this.job(id)
+    if (this.bundled(job.originalSite ?? '')) throw Error('内置示例请先导出副本，不能改动安装目录。')
+    if (job.task.create) throw Error('创造模式请导出工程副本，不覆盖原工程。')
     if (
       this.active ||
       !storage ||
@@ -984,7 +1005,13 @@ export class Store {
     this.pending = (async () => {
       const release = await acquire(paths.root)
       try {
-        destination = await exportVersion(paths, job.output, original, parent)
+        destination = await exportVersion(
+          paths,
+          job.output,
+          original,
+          parent,
+          job.task.create ? job.workflow?.production?.design.title : undefined,
+        )
       } finally {
         await release()
       }

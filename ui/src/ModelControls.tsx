@@ -117,9 +117,10 @@ const strategiesForAgent = {
 } as const
 export const strategyName = (value: Task['strategy']) => strategiesForAgent[value ?? 'auto'][0]
 
-export type SendMode = 'pi' | 'chat' | 'plan' | 'review' | 'local' | 'init'
+export type SendMode = 'pi' | 'create' | 'chat' | 'plan' | 'review' | 'local' | 'init'
 const modes = {
   pi: ['自动', '按需调查、试玩和修改', Sparkles],
+  create: ['创造游戏', '从构想出发，策划、制作并分阶段试玩', Gamepad2],
   chat: ['仅聊天', '不读取或运行游戏', MessagesSquare],
   plan: ['先规划', '调查后给方案，不改游戏', ListChecks],
   review: ['仅评审', '回放并指出问题，不改游戏', ScanEye],

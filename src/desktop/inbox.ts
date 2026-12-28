@@ -3,6 +3,7 @@ import { steeringLimit } from '../messages.js'
 import { z } from 'zod'
 import { strategySchema, type Strategy } from '../agent/contracts.js'
 import { snapshotOf } from './thread.js'
+import { creating } from '../routes.js'
 import type { Job } from './shared.js'
 import type { Task } from '../engine.js'
 import { skillOptionsSchema, type SkillOptions } from '../skill-options.js'
@@ -122,6 +123,7 @@ export function followup(job: Job) {
   const imageMode = controls?.imageMode ?? t.imageMode
   const task: Task = {
     ...source,
+    ...(creating(job) && { create: true }),
     mode: 'pi',
     feedback: source.config ? first.text : undefined,
     goal: source.config ? undefined : first.text,

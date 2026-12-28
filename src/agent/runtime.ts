@@ -35,7 +35,11 @@ import { allowsConcept, ArtDirector } from '../core/art.js'
 import { CriteriaSchema, validateCriteria } from '../core/criteria.js'
 import { Journey } from '../core/history.js'
 import { evaluate, regression } from '../core/review.js'
-import { Session } from '../core/session.js'
+import { Session, save } from '../core/session.js'
+import { auditDesign, restoreProduction, stageGate } from './producer.js'
+import { consult, compactRoutes, productView } from './library.js'
+import { scaffold, selectedKits } from './kits.js'
+import { proposeDesign, type Design } from './production.js'
 import { agentFileLimit, restoreArtwork, copyReference, type Workspace } from '../core/workspace.js'
 import { editorShots, imagesFor } from '../pi/review.js'
 import { ModelFailure } from '../pi/progress.js'
@@ -59,6 +63,7 @@ type Input = {
 }
 type Experiment = Extract<Action, { tool: 'experiment' }>
 type ExperimentPlan = {
+  productionStage?: Dependencies['productionStage']
   action: Experiment
   approach: ReturnType<typeof resolveMethod>
   objective: Experiment['criteria']
@@ -123,6 +128,7 @@ class Workbench {
   // A request to fix the test plan can outlive the editor's draft. Keep an
   // in-memory link to the exact proposed source only until the next experiment.
   private recheck?: {
+    coverageOnly?: boolean
     plan: ExperimentPlan
     files: Sources
     guidance?: string[]
@@ -147,6 +153,89 @@ class Workbench {
     }
   }
   private board = emptyBoard()
+  private audited = false
+  private productionBudget(calls = 1) {
+    return (
+      this.callLimit - this.calls >= calls &&
+      (resourceSession.getStore()?.remaining?.() ?? Infinity) >= calls &&
+      performance.now() < this.input.deadline + this.ctl.waitMs
+    )
+  }
+  private readonly audit: NonNullable<Planner['auditProduction']> = async (kind, data, images) => {
+    const { deps } = this.input
+    await this.ctl.boundary()
+    if (!deps.planner.auditProduction) throw Error('当前模型没有制作评审能力。')
+    if (!this.productionBudget()) throw Error('制作评审预算不足，留待继续。')
+    this.calls++
+    const label = kind === 'design' ? '独立核对需求、规模与制作计划' : '核对实机结果、内容差异和玩法实现'
+    this.ctl.event(label)
+    deps.log('创造 · ' + label)
+    return deps.planner.auditProduction(kind, data, images)
+  }
+
+  private async planProduction(design?: Design) {
+    const { ws, deps } = this.input
+    const current = this.project.production
+    const wf = this.ctl.current
+    const decisions = [
+      ...new Set([
+        ...(current?.decisions ?? []),
+        ...(current && current.request !== this.request ? [this.request] : []),
+        ...wf.answers.map((a) => a.question.prompt + '：' + a.answer),
+        ...this.instructions,
+      ]),
+    ]
+    if (!design && current && this.audited && isDeepStrictEqual(decisions, current.decisions)) return true
+    try {
+      if (!current && !design) throw Error('先提交完整的 production 策划、内容清单与阶段依赖。')
+      const p = design ? proposeDesign(current, design, this.request, decisions) : { ...current!, decisions }
+      if (
+        p.design.architecture?.modules.some(
+          (m) => m.kit && (ws.info.engine !== 'web' || (!ws.autonomous && !ws.catalog.includes(m.path))),
+        )
+      )
+        throw Error('自动模块仅用于允许新建文件的 Web 创造任务。')
+      const { board, guards } = restoreProduction(p, this.project)
+      await auditDesign(this.audit, p, deps.references ?? [], deps.conversation)
+      if (deps.hasSteering?.()) return false
+      const style =
+        !this.input.recipe && !this.designed && !p.proofs.length && !this.input.lock
+          ? { ...this.project.style, name: p.design.title, brief: p.design.presentation }
+          : this.project.style
+      this.project = ProjectSchema.parse({ ...this.project, style, name: p.design.title, production: p })
+      this.board = board
+      this.ctl.production(p, board)
+      this.ctl.contract(guards)
+      this.audited = true
+      deps.log(
+        '创造 · ' +
+          p.design.title +
+          ' · ' +
+          p.design.items.length +
+          ' 项承诺，' +
+          p.design.stages.length +
+          ' 个阶段，已验收 ' +
+          p.proofs.length +
+          ' 个',
+      )
+    } catch (error) {
+      deps.signal?.throwIfAborted()
+      this.audited = false
+      const result =
+        '制作计划待补充：' + (error instanceof Error ? error.message : String(error)).slice(0, 1200)
+      this.blocked(result)
+      return false
+    }
+    await save(join(ws.output, 'project.json'), this.project)
+    return true
+  }
+  private get blankEntry() {
+    return (
+      !!this.input.opts.create &&
+      !this.project.production?.proofs.length &&
+      this.input.ws.isBlankWeb(this.files)
+    )
+  }
   private get preview() {
     const { deps } = this.input
     return (
@@ -171,6 +260,8 @@ class Workbench {
   }
   private updateBoard(change: Parameters<typeof revise>[1]) {
     try {
+      if (this.input.opts.create && (change.agenda || change.diagnosis))
+        throw Error('创造模式用 production.items 和 stages 统一管理承诺，不另设 agenda、diagnosis。')
       const board = revise(this.board, change)
       if (board !== this.board) {
         this.board = board
@@ -178,11 +269,23 @@ class Workbench {
       }
       return true
     } catch (err) {
-      this.saveReport({ result: '计划未生效：' + String(err).slice(0, 400) })
+      this.blocked('计划未生效：' + String(err).slice(0, 400))
       return false
     }
   }
   private lastRequest = ''
+  private blockers = new Map<string, number>()
+  // Different titles / wording can conceal the same rejected precondition.
+  // Retain the precise rejection for the next decision, and don't spend the
+  // entire production budget on an experiment the host cannot even start.
+  private blocked(result: string) {
+    this.input.deps.log(result)
+    this.saveReport({ result })
+    this.ctl.event(result)
+    const count = (this.blockers.get(result) ?? 0) + 1
+    this.blockers.set(result, count)
+    if (count >= 3) throw Error('同一条件已连续阻止实验 3 次，保留已有进度。' + result)
+  }
   private duplicates = 0
   private files: Sources = {}
   private previousDraft?: DesignDraft
@@ -196,7 +299,17 @@ class Workbench {
     if (this.ctl.current.board) this.board = settle(this.ctl.current.board, false)
     this.sources = new ProjectSources(ws)
     this.view = projectView(input)
-    this.project = recipe ?? initial(input, this.view)
+    this.project = recipe ? { ...recipe } : initial(input, this.view)
+    if (opts.create) {
+      const p = this.ctl.current.production ?? this.project.production
+      if (p) {
+        const { board, guards } = restoreProduction(p, this.project)
+        this.project.production = p
+        this.board = board
+        this.ctl.production(p, board)
+        this.ctl.contract(guards)
+      }
+    } else delete this.project.production
     this.rounds = opts.rounds ?? this.project.max_rounds
     this.request = [opts.goal, opts.feedback].filter(Boolean).join('\n') || this.project.goal
     const spent = this.ctl.current.usage ?? usage(playModeFor(opts.playMode, opts.feedback ?? opts.goal))
@@ -231,6 +344,12 @@ class Workbench {
       ...wf.answers.slice(-3).map((x) => x.answer),
     ].join('\n')
     const recipe = this.project
+    const focus = this.board.active
+      ? [this.board.active]
+      : readyNodes(this.board)
+          .slice(0, 3)
+          .map((n) => n.id)
+    const producing = recipe.production
     const hints = recall(deps.experience ?? [], this.input.ws.info.engine, [
       ...(evidence?.issues.map((i) => i.kind) ?? []),
       ...(criteria?.targets.map((t) => t.metric) ?? []),
@@ -255,13 +374,26 @@ class Workbench {
                 regressed,
               }))
           : undefined,
-      retainedCriteria: wf.guards,
+      retainedCriteria: producing ? undefined : wf.guards,
+      production: producing && productView(producing, focus),
+      capacity: opts.create
+        ? {
+            routesLeft: 20 - recipe.scenarios.length,
+            checksLeft: 96 - (wf.guards?.targets.length ?? 0),
+            filesLeft: 64 - recipe.editable.length,
+            bytesLeft:
+              agentFileLimit - Object.values(this.files).reduce((n, v) => n + Buffer.byteLength(v), 0),
+          }
+        : undefined,
       unfinished: wf.unfinished,
       request: this.request,
       strategy: this.policy,
       newGuidance: this.instructions,
       answers: wf.answers.map(({ question: q, answer }) => ({ question: q.prompt, answer })),
       constraints: {
+        create: opts.create,
+        blankEntry: this.blankEntry,
+        newModules: opts.create && this.input.ws.autonomous && this.input.ws.info.engine === 'web',
         styleLocked: lock,
         design: opts.design,
         rounds: this.rounds,
@@ -310,7 +442,7 @@ class Workbench {
         originalGoal: recipe.goal,
         preferences: this.input.notes,
         style: bounded(recipe.style, 1800),
-        scenes: bounded(recipe.scenarios, 9000),
+        scenes: bounded(producing ? compactRoutes(recipe) : recipe.scenarios, producing ? 3600 : 9000),
         checks: bounded(recipe.checks, 2400),
         totalFiles: this.input.ws.catalog.length,
         files: this.sources.list(this.files).slice(0, this.compact ? 60 : 300),
@@ -322,7 +454,7 @@ class Workbench {
         testedRoutes: [...this.fieldwork.investigator.routes.keys()],
       },
       progress: wf.steps
-        .slice(-18)
+        .slice(producing ? -5 : -18)
         .map((s) => ({ title: s.title, tool: s.tool, status: s.status, result: s.result?.slice(0, 240) })),
       findings: bounded(
         this.reports
@@ -333,7 +465,7 @@ class Workbench {
       ),
       board: this.board,
       readyGoals: readyNodes(this.board).map((n) => n.id),
-      stages: this.journey.stages.slice(-8),
+      stages: producing ? undefined : this.journey.stages.slice(-8),
       activeGoal:
         this.board.nodes.find((n) => n.id === this.board.active)?.title ?? readyNodes(this.board)[0]?.title,
       remainingRounds: this.rounds - this.journey.used,
@@ -348,6 +480,7 @@ class Workbench {
     const directions = this.input.deps.steer?.(stage) ?? []
     if (directions.length) {
       this.lastRequest = ''
+      this.blockers.clear()
       this.ctl.guide(directions)
       for (const text of directions) this.fieldwork.tester.steer(this.input.opts.playMode, text)
     }
@@ -402,7 +535,8 @@ class Workbench {
     }
     this.project = ProjectSchema.parse({
       ...this.project,
-      ...(!recipe &&
+      ...(!this.input.opts.create &&
+        !recipe &&
         !this.journey.stages.length && {
           name: plan.name,
           scenarios: plan.scenarios,
@@ -430,6 +564,11 @@ class Workbench {
     switch (a.tool) {
       case 'ask':
         return this.ask(a)
+      case 'consult': {
+        if (!this.input.opts.create) throw Error('仅创造模式提供制作档案。')
+        const data = consult(this.project, a.section, a.query, a.offset)
+        return { result: '制作档案 · ' + a.section + ' · ' + data.page.length + ' 字符', data }
+      }
       case 'analyze': {
         const { analyze } = await import('./analysis.js')
         const summaries = []
@@ -514,12 +653,25 @@ class Workbench {
     const { opts, notes, lock } = this.input
     const board = activate(this.board, action.title, action.goalId)
     const { criteria } = action
+    if (opts.create && (!this.project.production || !board.active || !this.audited))
+      throw Error('尚未核准制作计划。')
+    if (
+      opts.create &&
+      criteria.targets.some((t) => (t.step === '*' && t.metric !== 'p95') || t.scenario === '*')
+    )
+      throw Error('制作阶段请逐项指定具体场景和步骤。')
     const limited =
       !!action.limitQuote &&
       [this.request, ...this.instructions, ...this.ctl.current.answers.map((a) => a.answer)].some((text) =>
         text.includes(action.limitQuote!),
       )
-    const approach = resolveMethod(action.method, this.input.deps.profile, criteria.visual, lock, limited)
+    const approach = resolveMethod(
+      opts.create ? { edit: 'file', ...action.method } : action.method,
+      this.input.deps.profile,
+      !criteria.visual && this.blankEntry ? 'initial' : criteria.visual,
+      lock,
+      limited,
+    )
     const { guards, unfinished } = this.ctl.current
     const combine = (prior?: Experiment['criteria']) =>
       CriteriaSchema.parse(
@@ -551,7 +703,14 @@ class Workbench {
       throw Error('当前没有可用的独立插画，也不能发起新的生图。请选择 reuse 或说明缺口。')
     if (((this.rounds && opts.design === 'reset') || approach.method.art === 'redirect') && !this.designed)
       await this.design()
-    const added = action.scenes.map((spec) => this.fieldwork.investigator.scene(spec, this.project))
+    const added = action.scenes.map((spec) =>
+      this.fieldwork.investigator.scene(
+        spec,
+        this.project,
+        false,
+        !!opts.create && this.input.ws.info.engine === 'web',
+      ),
+    )
     for (const id of action.reuse) {
       const route = this.fieldwork.investigator.routes.get(id)
       if (!route) throw Error('请先试玩或显式定义新场景：' + id)
@@ -572,28 +731,44 @@ class Workbench {
     if (this.input.ws.info.engine === 'unity' && acceptance.targets.some((t) => t.metric === 'p95'))
       throw Error('Unity 未测帧时，不能约定 P95 指标。')
     validateCriteria(acceptance, project)
+    const productionStage = opts.create
+      ? stageGate(
+          project,
+          this.project,
+          board.active!,
+          criteria,
+          action.coverage,
+          this.audit,
+          this.input.ws.output,
+        )
+      : undefined
     if (
       criteria.visual &&
       action.designFrame &&
-      !project.scenarios.some(
+      !(productionStage?.previous ?? project).scenarios.some(
         (s) =>
           s.id === action.designFrame!.scenario && s.steps.some((p) => p.id === action.designFrame!.step),
       )
     )
-      throw Error('设计稿要对应可复测的场景和步骤。请从现有场景或本次新增回放中选取 designFrame。')
+      throw Error(
+        productionStage
+          ? '视觉对照须指定已有实机步骤；新界面用玩法路线和制作评审核验。'
+          : '设计稿要对应可复测的场景和步骤。请从现有场景或本次新增回放中选取 designFrame。',
+      )
     const selection = action.files?.length ? [...new Set(action.files)] : undefined
+    if (opts.create && selection) this.input.ws.reserveModules(selection)
     const files = { ...this.files, ...(await this.sources.resolve(selection, this.files)) }
     this.selected(files, selection)
     if (this.input.ws.autonomous) {
       const names = this.input.ws.selectFiles(files)
-      project.editable = names
+      project.editable = this.input.ws.retainedFiles
       this.files = files
       this.input.deps.log('自主定位 · ' + names.join('、'))
     }
     this.project = project
     this.board = board
     this.ctl.decisions(board, approach.method)
-    return { action, objective, acceptance, approach, selection }
+    return { action, objective, acceptance, approach, selection, productionStage }
   }
   private selected(files: Sources, selection?: string[]) {
     if (!selection) return files
@@ -651,6 +826,22 @@ class Workbench {
       last.edits.some((e) => plan.selection && !plan.selection.includes(e.path))
     )
       return
+    if (
+      prior.coverageOnly &&
+      last.gate === 'repeat' &&
+      plan.productionStage &&
+      isDeepStrictEqual(
+        prior.plan.productionStage?.previous.production?.design,
+        project.production?.design,
+      ) &&
+      !isDeepStrictEqual(
+        [prior.plan.action.scenes, prior.plan.action.criteria, prior.plan.action.coverage],
+        [plan.action.scenes, plan.action.criteria, plan.action.coverage],
+      )
+    ) {
+      this.input.deps.log('补充实测证据：用原候选重试新路线，不重复生成工程。')
+      return { edits: structuredClone(last.edits), hypothesis: last.hypothesis, refinement: last.refinement }
+    }
     // A visual proposal may have passed every guard but affected a screen
     // outside the original route. Re-run only after the same goal actually
     // gains a new, working route. A changed source, method or direction
@@ -720,6 +911,10 @@ class Workbench {
     const single = this.canRecheck
     this.canRecheck = false
     if (retry) return retry
+    const modules =
+      plan.productionStage && project.production
+        ? selectedKits(project.production.design, selection, files)
+        : []
     const drafts = new Drafts(this.selected(files, selection), approach.method.edit === 'file')
     const prior = this.previousDraft
     const continuing =
@@ -758,6 +953,8 @@ class Workbench {
     const art = objective.visual ? imagesFor(ws.output, material, project.style.reference) : []
     const diagnosis = String(evidence.visual.summary ?? '')
     for (;;) {
+      if (plan.productionStage && !this.productionBudget(2))
+        return { edits: [], hypothesis: '剩余额度不足以同时制作和验收，保留已通过的阶段。', refinement: '' }
       await this.before('方案调整')
       if (this.policy === 'plan')
         return { edits: [], hypothesis: '收到只规划引导，停止试改。', refinement: '' }
@@ -769,6 +966,8 @@ class Workbench {
         const data = {
           ...this.context(evidence, objective),
           brief: action.brief,
+          coverage: action.coverage,
+          ...(plan.productionStage && { stageRoutes: action.scenes, autoModules: modules }),
           gameScreens,
           repairImage,
           designFrame: action.designFrame ?? project.style.blueprint?.frame,
@@ -778,7 +977,9 @@ class Workbench {
               ? pictures.length - Number(!!project.style.reference)
               : undefined,
           criteria: objective,
-          retainedCriteria: acceptance,
+          retainedCriteria: plan.productionStage
+            ? acceptance.targets.map((t) => [t.scenario, t.step, t.key, t.op, t.value, t.upper])
+            : acceptance,
           ...view,
           drafts: drafts.summary,
           designRepairs,
@@ -788,7 +989,20 @@ class Workbench {
           style: project.style,
           diagnosis,
           goals: bounded(evidence.issues, 4800),
-          measurements: bounded(samples(evidence.captures), this.compact ? 4200 : 10000),
+          measurements: bounded(
+            samples(
+              plan.productionStage
+                ? evidence.captures.filter(
+                    (c, i) =>
+                      !i ||
+                      c.errors.length ||
+                      objective.targets.some((t) => t.scenario === c.scenario) ||
+                      evidence.issues.some((v) => v.scenario === c.scenario),
+                  )
+                : evidence.captures,
+            ),
+            this.compact ? 4200 : 10000,
+          ),
           checks: project.checks,
           feedback: project.style.refinements.filter((s) => s.startsWith('玩家反馈：')).slice(-4),
           history: bounded(history.slice(-6).reverse(), this.compact ? 3600 : 10000),
@@ -841,6 +1055,7 @@ class Workbench {
         this.ctl.event([decision.reason, step.title].filter(Boolean).join(' · '))
         try {
           const proposal = drafts.proposal(step, availableRounds, partial)
+          if (modules.length) scaffold(modules, proposal)
           await this.preflight(files, proposal)
           this.canRecheck = !proposal.prototype && !proposal.alternatives?.length
           return proposal
@@ -855,7 +1070,15 @@ class Workbench {
         }
       }
       const [id] = this.ctl.plan(decision.reason, [step])
+      const beforeAnswers = this.ctl.current.answers.length
       await this.use(id, step, { ...files, ...drafts.files })
+      if (plan.productionStage && this.ctl.current.answers.length > beforeAnswers)
+        return {
+          hypothesis: step.title,
+          edits: [],
+          refinement: '',
+          replan: '收到补充决策，重新核对制作计划与本阶段验收。',
+        }
     }
   }
   private async preflight(files: Sources, proposal: Proposal) {
@@ -937,6 +1160,7 @@ class Workbench {
     const model = deps.model
     const session: Dependencies = {
       ...deps,
+      productionStage: plan.productionStage,
       prepareDesign,
       designFrame,
       probeButton: (steps, reserve) => {
@@ -960,36 +1184,40 @@ class Workbench {
             return
           return draft
         }),
-      recoverRoute: async (evidence) => {
-        const remaining = resourceSession.getStore()?.remaining?.() ?? Infinity
-        if (
-          ws.info.engine !== 'web' ||
-          !deps.planner.recoverClick ||
-          this.repairedRoute ||
-          this.calls >= this.callLimit - 1 ||
-          remaining < 2 ||
-          deps.hasSteering?.() ||
-          performance.now() + 10000 >= deadline + this.ctl.waitMs
-        )
-          return
-        const offer = missedClick(
-          project,
-          evidence,
-          action.scenes.map((s) => s.id),
-        )
-        if (!offer) return
-        await this.ctl.boundary()
-        if (deps.hasSteering?.()) return
-        this.calls++
-        this.repairedRoute = true
-        deps.log('新测试路线没有找到「' + offer.problem.step + '」。正在对照实机控件，不改验收目标。')
-        const { selector } = await deps.planner.recoverClick({ task: action.brief, ...offer.problem })
-        if (deps.hasSteering?.()) return
-        const scenes = offer.repair(selector)
-        if (scenes)
-          this.ctl.event('修正测试路径：' + offer.problem.missing + ' → ' + selector + '，重新回放并复测。')
-        return scenes
-      },
+      recoverRoute: plan.productionStage
+        ? undefined
+        : async (evidence) => {
+            const remaining = resourceSession.getStore()?.remaining?.() ?? Infinity
+            if (
+              ws.info.engine !== 'web' ||
+              !deps.planner.recoverClick ||
+              this.repairedRoute ||
+              this.calls >= this.callLimit - 1 ||
+              remaining < 2 ||
+              deps.hasSteering?.() ||
+              performance.now() + 10000 >= deadline + this.ctl.waitMs
+            )
+              return
+            const offer = missedClick(
+              project,
+              evidence,
+              action.scenes.map((s) => s.id),
+            )
+            if (!offer) return
+            await this.ctl.boundary()
+            if (deps.hasSteering?.()) return
+            this.calls++
+            this.repairedRoute = true
+            deps.log('新测试路线没有找到「' + offer.problem.step + '」。正在对照实机控件，不改验收目标。')
+            const { selector } = await deps.planner.recoverClick({ task: action.brief, ...offer.problem })
+            if (deps.hasSteering?.()) return
+            const scenes = offer.repair(selector)
+            if (scenes)
+              this.ctl.event(
+                '修正测试路径：' + offer.problem.missing + ' → ' + selector + '，重新回放并复测。',
+              )
+            return scenes
+          },
       criteria,
       controller: this.ctl,
       objective,
@@ -1049,21 +1277,44 @@ class Workbench {
       action.title,
     )
     const status = await experiment.run()
-    this.board = settle(this.board, status === 'passed')
+    if (experiment.evidenceGap && this.canRecheck && plan.productionStage) {
+      const { guidance, answers } = this.ctl.current
+      this.recheck = {
+        plan,
+        files: this.files,
+        guidance,
+        answers: answers.length,
+        active: this.board.active,
+        coverageOnly: true,
+      }
+    }
+    const done =
+      status === 'passed' ||
+      (!!plan.productionStage &&
+        !!this.ctl.current.production?.proofs.some((s) => s.stage === this.board.active))
+    this.board = settle(this.board, done)
     this.ctl.decisions(this.board, approach.method)
     if (!experiment.replanning && (status !== 'passed' || !pendingTitles(this.board).length)) return status
     if (journey.used >= this.rounds || performance.now() >= deadline + this.ctl.waitMs) {
       deps.log('已到共同预算，剩余目标：' + pendingTitles(this.board).join('、'))
       return 'partial'
     }
-    this.project = experiment.retained
+    this.project =
+      plan.productionStage && !done
+        ? { ...plan.productionStage.previous, editable: this.project.editable }
+        : experiment.retained
     this.files = await ws.read(agentFileLimit)
     this.fieldwork.invalidate()
     this.reports.length = 0
     const result = experiment.replanning
       ? '返回规划：' + experiment.replanning
       : '当前阶段已通过，重新选择未完成目标。'
-    this.saveReport({ result, data: { stage: journey.stages.at(-1), feedback: experiment.feedback } })
+    this.saveReport({
+      result,
+      data: plan.productionStage
+        ? { feedback: experiment.feedback }
+        : { stage: journey.stages.at(-1), feedback: experiment.feedback },
+    })
     this.ctl.event(result)
     return undefined
   }
@@ -1080,7 +1331,7 @@ class Workbench {
     )
     await this.ctl.boundary()
     if (deps.hasSteering?.()) return
-    this.checkProgress(batch.actions)
+    this.checkProgress(batch.production ? [batch.production, batch.actions] : batch.actions)
     if (batch.actions.length > 1 && batch.actions.at(-1)?.tool === 'finish') {
       batch.actions.pop()
       this.saveReport({ result: '先查阅本批实际结果再交付。' })
@@ -1090,6 +1341,17 @@ class Workbench {
       return
     }
     if (!this.updateBoard(batch)) return
+    if (
+      this.input.opts.create &&
+      (batch.production ||
+        batch.actions.some((a) => a.tool === 'experiment' || (a.tool === 'finish' && a.complete)))
+    ) {
+      if (this.policy === 'grill' && !this.ctl.current.answers.length && deps.controller) {
+        this.saveReport({ result: '先 ask 一个影响实际游戏设计的关键问题。' })
+        return
+      }
+      if (!(await this.planProduction(batch.production))) return
+    }
     this.ctl.learn(batch.knowledge)
     const ids = this.ctl.plan(
       batch.reason,
@@ -1109,6 +1371,15 @@ class Workbench {
       }
       if (a.tool === 'finish') {
         await this.ctl.start(id)
+        if (this.input.opts.create && this.policy !== 'plan') {
+          const message =
+            '制作未完成：' +
+            (pendingTitles(this.board).join('、') || '尚无完整实机验收') +
+            (a.complete ? '' : '。' + a.reply)
+          this.ctl.complete(id, message)
+          deps.outcome?.(message)
+          return 'partial' as const
+        }
         if (this.journey.stages.length) {
           deps.log('未完成后续阶段：' + a.reply)
           this.ctl.complete(id, a.reply)
@@ -1127,10 +1398,10 @@ class Workbench {
       } catch (error) {
         deps.signal?.throwIfAborted()
         const result = (error instanceof Error ? error.message : String(error)).slice(0, 500)
-        this.saveReport({ result: '实验尚未启动：' + result })
-        this.ctl.event(result)
+        this.blocked('实验尚未启动：' + result)
         return
       }
+      this.blockers.clear()
       await this.ctl.start(id)
       try {
         const status = await this.experiment(plan)
@@ -1182,6 +1453,12 @@ class Workbench {
         this.previousDraft = await deps.repairDraft?.(ws.digest)
     }
     for (;;) {
+      if (opts.create && !this.productionBudget()) {
+        deps.outcome?.(
+          '本次制作预算已用完。待继续：' + (pendingTitles(this.board).join('、') || '策划与验收'),
+        )
+        return 'partial'
+      }
       const result = await this.next()
       if (result) return result
     }

@@ -1,5 +1,6 @@
 import { app, dialog, shell, Notification, type BrowserWindow } from 'electron'
-import { storage } from '../storage/layout.js'
+import { storage, selectHome, dataLocation, isProfile } from '../storage/layout.js'
+import { basename, join } from 'node:path'
 import { cleanStorage, usage } from './maintenance.js'
 import { preferencesSchema, validatePrefs } from './preferences.js'
 import type { Desktop, Job } from './shared.js'
@@ -79,8 +80,31 @@ export function settingsIPC(
     platform: process.platform + ' / ' + process.arch,
     electron: process.versions.electron,
     userData,
+    locationSource: dataLocation().source,
     notifications: Notification.isSupported(),
   }))
+  expose('chooseData', async () => {
+    if (store.active || authBusy()) throw Error('请在任务结束后切换数据目录。')
+    const result = await dialog.showOpenDialog(win, {
+      title: '选择存储位置 · 使用其中的 GameEvolve 文件夹',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (result.canceled) return
+    const dir = result.filePaths[0]
+    const path =
+      isProfile(dir) || basename(dir).toLowerCase() === 'gameevolve' ? dir : join(dir, 'GameEvolve')
+    if (
+      !(await confirm(
+        win,
+        '下次启动时切换到独立的资料库？',
+        path + '\n已有任务、登录和偏好留在原目录，不移动或合并。切回原目录即可再次使用。',
+        '下次启动时切换',
+      ))
+    )
+      return
+    await selectHome(path)
+    return path
+  })
   expose('openData', async () => {
     const error = await shell.openPath(userData)
     if (error) throw Error(error)
@@ -189,7 +213,7 @@ export function settingsIPC(
         google ? '断开 Antigravity？' : '退出 ' + provider + '？',
         google
           ? '只移除 GameEvolve 中的 Gemini 模型列表，不退出系统中的 Google 账号。使用这些模型的会话需要重新连接或手动换模型。'
-          : '只退出 GameEvolve 在 D 盘保存的订阅登录，不影响其他 Pi 应用。不会取消订阅或删除 API 密钥。',
+          : '只退出当前资料库保存的订阅登录，不影响其他 Pi 应用。不会取消订阅或删除 API 密钥。',
         google ? '断开连接' : '退出登录',
       ))
     )
@@ -201,13 +225,16 @@ export function settingsIPC(
 }
 
 const lastQuestion = new WeakMap<Job, string>()
+const notifiedFirst = new WeakSet<Job>()
 
 export function notifyCompletion(win: BrowserWindow, job: Job, policy: 'off' | 'all' | 'attention') {
   const question = job.status === 'running' && job.workflow?.question?.id
+  const first = job.status === 'running' && !!job.firstPlayableAt && !notifiedFirst.has(job)
+  if (first) notifiedFirst.add(job)
   if (question && lastQuestion.get(job) === question) return
   if (question) lastQuestion.set(job, question)
   if (
-    (!job.ended && !question) ||
+    (!job.ended && !question && !first) ||
     policy === 'off' ||
     win.isDestroyed() ||
     win.isFocused() ||
@@ -216,17 +243,19 @@ export function notifyCompletion(win: BrowserWindow, job: Job, policy: 'off' | '
     return
   const body = question
     ? 'Agent 正在等待你的回答。'
-    : job.status === 'passed'
-      ? '任务已完成。'
-      : job.status === 'partial'
-        ? job.forkRound
-          ? '手选分支已通过本地复测。'
-          : job.changes?.files.length
-            ? '已保留改动，仍有待解决项。'
-            : '本次未保留改动，请查看任务记录。'
-        : job.status === 'failed'
-          ? '运行失败。请查看任务记录。'
-          : ''
+    : first && policy === 'all'
+      ? '首个可玩版本已通过复测，可以边制作边试玩。'
+      : job.status === 'passed'
+        ? '任务已完成。'
+        : job.status === 'partial'
+          ? job.forkRound
+            ? '手选分支已通过本地复测。'
+            : job.changes?.files.length
+              ? '已保留改动，仍有待解决项。'
+              : '本次未保留改动，请查看任务记录。'
+          : job.status === 'failed'
+            ? '运行失败。请查看任务记录。'
+            : ''
   if (!body || (job.status === 'passed' && policy === 'attention')) return
   // Keep project names, paths and feedback off the lock screen.
   const notice = new Notification({ title: 'GameEvolve', body })

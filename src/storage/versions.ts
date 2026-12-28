@@ -4,6 +4,7 @@ import { copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rmdir, unl
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { z } from 'zod'
 import { changedPath } from '../core/changes.js'
+import { creationModule } from '../adapters/project.js'
 import { inside, plainPath, storage, type Layout } from './layout.js'
 import { batch, sha256, writeAtomic } from './files.js'
 
@@ -82,6 +83,19 @@ export async function indexInput(
   if (paths) await publish(output, 'input', files)
   return digest(files)
 }
+// A first playable is a second pointer into the same content store, not
+// a second mutable checkout. Only materialize it when the player opens it.
+export async function pinFirstStage(
+  output: string,
+  after: Index,
+  scenario: import('../browser/contracts.js').Scenario,
+) {
+  const dir = plainPath(join(output, 'first'))
+  await mkdir(dir)
+  await publish(dir, 'play', after)
+  await writeAtomic(join(dir, 'scenario.json'), JSON.stringify(scenario))
+}
+
 export async function loadIndex(output: string, kind: Kind): Promise<Index> {
   const file = plainPath(filename(output, kind))
   const { files } = schema.parse(JSON.parse(await readFile(file, 'utf8')))
@@ -100,6 +114,7 @@ export async function sealVersion(
   output: string,
   edited: Index,
   inputDigest: string,
+  creating = false,
 ): Promise<Version> {
   const before = await loadIndex(output, 'input')
   if (digest(before) !== inputDigest) throw Error('输入索引发生变化，无法归档')
@@ -108,7 +123,8 @@ export async function sealVersion(
   const art = (await readdir(root)).filter((n) => /^ge-art-[0-9a-f]{64}\.webp$/.test(n) && !before.has(n))
   for (const name of [...edited.keys(), ...art]) {
     localName.parse(name)
-    if (!before.has(name) && !art.includes(name)) throw Error('未授权的新增文件')
+    if (!before.has(name) && !art.includes(name) && !(creating && creationModule(name) && edited.has(name)))
+      throw Error('未授权的新增文件')
     const file = plainPath(join(root, name))
     const id = await sha256(file)
     if (edited.has(name) && edited.get(name) !== id) throw Error('验收后文件有变化，不能发布：' + name)
@@ -156,15 +172,18 @@ export async function previewVersion(paths: Layout, output: string, id: string) 
 
 // Reconstruct exactly the sealed project, never a potentially modified play
 // folder. The picker chooses a parent, not a destination to overwrite.
-export async function exportVersion(paths: Layout, output: string, original: string, parent: string) {
+export async function exportVersion(
+  paths: Layout,
+  output: string,
+  original: string,
+  parent: string,
+  title?: string,
+) {
   if (!isVersion(paths, join(output, 'play'))) throw Error('没有已归档的工程副本，请先重新验收。')
   if (!isAbsolute(parent) || !isAbsolute(original) || inside(original, parent) || inside(paths.root, parent))
     throw Error('请在原工程和 GameEvolve 数据目录之外选择导出位置。')
   if (!(await lstat(plainPath(parent))).isDirectory()) throw Error('请选择一个已有文件夹。')
-  const label =
-    basename(original)
-      .replace(/[^\p{L}\p{N}_-]/gu, '')
-      .slice(0, 42) || 'Game'
+  const label = (title?.trim() || basename(original)).replace(/[^\p{L}\p{N}_-]/gu, '').slice(0, 42) || 'Game'
   const target = join(parent, label + '-GameEvolve-' + randomUUID().slice(0, 8))
   await restoreTree(paths, target, output, 'play', undefined, true)
   return target

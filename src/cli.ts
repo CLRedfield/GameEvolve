@@ -21,9 +21,12 @@ const help = `GameEvolve · TypeScript + Pi
   gameevolve skills                            查看内置与本地可选技能
   gameevolve restore <原游戏目录> -o <写回时的任务目录>
   --calls 最大模型调用次数，--write-back 通过验收后写回改动及配套原画（默认不写回）
-  -o 限制在 D:\\GameEvolve\\Runs 下；--strategy direct 仅控制协作，并非写入授权。
+  -o 限制在当前资料库的 Runs 目录下；--strategy direct 仅控制协作，并非写入授权。
   gameevolve init <游戏目录> [-o 新目录]             本地发现控件并创建配置草案
   gameevolve run <游戏目录> -g "目标"               按目标自主调查、追问或试改
+  gameevolve create -g "游戏构想"                  从空白 Web 开始，策划、制作、试玩并验收
+  gameevolve create [工程目录] -g "游戏构想"         从 Web 或启用场景的 Unity 工程副本开始
+  gameevolve create <上次输出/play> -c <上次输出/project.json>  继续未完成的制作计划
   gameevolve run <游戏目录> -c project.json         复用配置、偏好与历史
   --strategy auto|direct|grill|plan  [无交互终端默认 direct]
   --play auto|off|light|deep  [自主决定 / 关闭额外试玩 / 轻量 / 深入，均为上限]
@@ -152,9 +155,9 @@ async function main() {
     return
   }
   if (
-    !site ||
+    (!site && cmd !== 'create') ||
     extra.length ||
-    !['run', 'init'].includes(cmd) ||
+    !['run', 'init', 'create'].includes(cmd) ||
     (v.agent && !['local', 'pi'].includes(v.agent))
   )
     throw new Error(help)
@@ -168,8 +171,10 @@ async function main() {
   }
   if (v['visual-review'] === 'preview' && (v['write-back'] || number(v.rounds) === 0))
     throw Error('实机预览只交付可复测的修改副本。自动写回或仅评审时请改用 --visual-review blind。')
+  if (cmd === 'create' && v['write-back']) throw Error('创造模式只生成独立副本，请在输出目录查看 play。')
   const task = TaskSchema.parse({
-    site: resolve(site),
+    create: cmd === 'create' || undefined,
+    site: site ? resolve(site) : '',
     mode: cmd === 'init' ? 'init' : (v.agent ?? 'pi'),
     goal: v.goal,
     playMode: v.play,
@@ -197,7 +202,7 @@ async function main() {
     extraSkills: v.skill,
     skillOptions: Object.fromEntries(selections),
   })
-  const output = v.out ? resolve(v.out) : outputFor(site)
+  const output = v.out ? resolve(v.out) : outputFor(task.site)
   requireOutput(output)
   let outcome = ''
   let asked = ''
@@ -244,6 +249,13 @@ async function main() {
     },
   })
   if (outcome) console.log(outcome)
+  const production = controller.current.production
+  if (production) {
+    const done = new Set(production.proofs.map((s) => s.stage))
+    console.log(production.design.title + ' · 策划与进度：' + join(output, 'project.json'))
+    for (const stage of production.design.stages)
+      console.log((done.has(stage.id) ? '已验收 · ' : '待制作 · ') + stage.title)
+  }
   console.log(result)
   process.exitCode = result === 'passed' ? 0 : result === 'partial' ? 2 : 1
 }

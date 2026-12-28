@@ -3,6 +3,12 @@ import type { Step } from './contracts.js'
 
 type Ability = { purpose: string; cost: '低' | '中' | '高'; evidence: string; limit: string }
 const tools = {
+  consult: {
+    purpose: '查询游戏档案与模块库',
+    cost: '低',
+    evidence: '设计、决策、失败、路线和实测证据',
+    limit: '历史非当前结果',
+  },
   analyze: {
     purpose: '检查本地 JS/TS 语法和直接导入、JSON 结构',
     cost: '低',
@@ -65,6 +71,7 @@ const tools = {
 } satisfies Record<Step['tool'] | 'trial' | 'draft' | 'replan', Ability>
 
 export type Limits = {
+  create?: boolean
   play: Allowance
   canAsk: boolean
   canReview?: boolean
@@ -75,6 +82,7 @@ export type Limits = {
 export function availableTools(limits: Limits, editing: boolean) {
   const { play, canAsk, canDesign, canGenerate, planningOnly } = limits
   const enabled: (keyof typeof tools)[] = ['search', 'read', 'analyze', 'inspect']
+  if (limits.create) enabled.push('consult')
   if (play.probes || play.searches) enabled.push('play')
   if (play.review && (limits.canReview ?? play.probes > 0)) enabled.push('review')
   if (canAsk) enabled.push('ask')

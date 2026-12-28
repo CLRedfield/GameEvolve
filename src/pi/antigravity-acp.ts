@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { execFile, spawn } from 'node:child_process'
 import { lstatSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -176,7 +177,7 @@ export async function withAntigravity<T>(
       const init = await ctx.request('initialize', {
         protocolVersion: PROTOCOL_VERSION,
         clientCapabilities: {},
-        clientInfo: { name: 'GameEvolve', version: '1.8.0' },
+        clientInfo: { name: 'GameEvolve', version: String(createRequire(import.meta.url)('#version').version) },
       })
       if (!init.agentCapabilities?.promptCapabilities?.image)
         throw new ModelFailure('denied', '此版本的 Antigravity CLI 不支持图片，请先更新。')

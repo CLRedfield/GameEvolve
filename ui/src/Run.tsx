@@ -23,12 +23,13 @@ import './run.css'
 import { Changes } from './Changes.js'
 import { Reply } from './Reply.js'
 import { playable } from '../../src/routes.js'
-import { TaskPlan, type Control } from './Workflow.js'
+import { ProductionPlan, TaskPlan, type Control } from './Workflow.js'
 import { LiveReply, Activity, ConceptPreview, currentStep, elapsedSeconds, Stages } from './RunActivity.js'
 import { Receipts } from './Guidance.js'
 
 type Round = Result['rounds'][number]
 type Props = {
+  onExport: (site: string) => void
   job: Job
   show: (id: string) => void
   reuse: (text: string) => boolean
@@ -786,7 +787,7 @@ function Evidence({
   )
 }
 
-export function Run({ job, show, reuse, created, blocked, viewing, control, controlling }: Props) {
+export function Run({ onExport, job, show, reuse, created, blocked, viewing, control, controlling }: Props) {
   const [opening, setOpening] = useState(false)
   const [transferring, setTransferring] = useState(false)
   const [exported, confirmExport] = useState('')
@@ -795,7 +796,10 @@ export function Run({ job, show, reuse, created, blocked, viewing, control, cont
     fail('')
     try {
       const path = await api.exportProject(job.id)
-      if (path) confirmExport(path)
+      if (path) {
+        onExport(path)
+        confirmExport(path)
+      }
     } catch (e) {
       fail(message(e))
     } finally {
@@ -823,11 +827,11 @@ export function Run({ job, show, reuse, created, blocked, viewing, control, cont
       setOpening(false)
     }
   }
-  const preview = async () => {
+  const preview = async (first = false) => {
     setOpening(true)
     fail('')
     try {
-      await api.preview(job.id)
+      await api.preview(job.id, first ? 'first' : false)
     } catch (e) {
       fail('无法启动试玩：' + message(e))
     } finally {
@@ -881,6 +885,8 @@ export function Run({ job, show, reuse, created, blocked, viewing, control, cont
   const style = data?.style
   const unity = data?.engine === 'unity'
   const adopt =
+    !job.task.create &&
+    !data?.detached &&
     !live &&
     !job.forkRound &&
     job.checkpoint &&
@@ -897,11 +903,22 @@ export function Run({ job, show, reuse, created, blocked, viewing, control, cont
   return (
     <>
       <div role="status">{live ? <LiveReply job={job} /> : <Reply value={currentStep(job, data)} />}</div>
+      {job.firstPlayableAt && (live || (job.workflow?.production?.proofs.length ?? 0) > 1) && (
+        <div className="stage-play">
+          <button className="subtle" disabled={opening} onClick={() => preview(true)}>
+            <ExternalLink /> 试玩本次首版
+          </button>
+          <span>已独立复测 · 不受后续修改影响</span>
+        </div>
+      )}
+      {job.workflow?.production && <ProductionPlan flow={job.workflow} />}
       {live && job.workflow && <TaskPlan job={job} control={control} disabled={controlling} />}
       {live && job.task.mode === 'local' && !job.forkRound && <Stages job={job} />}
       {(data?.error || error) && <p role="alert">{data?.error || error}</p>}
       {job.storageNotice && <p role="alert">{job.storageNotice}</p>}
-      {exported && <p role="status">已导出工程副本：{exported}</p>}
+      {exported && (
+        <p role="status">已导出工程副本：{exported}。可从「最近项目」重新打开，原会话仍从保留版继续。</p>
+      )}
       {data?.concept?.hasImage && (live || !data.best) && <ConceptPreview job={job} concept={data.concept} />}
       {!live && data && canPlay && (
         <>
@@ -951,7 +968,7 @@ export function Run({ job, show, reuse, created, blocked, viewing, control, cont
                         setOpening(false)
                       }
                     }
-                  : preview
+                  : () => preview()
               }
               title={applied && !unity ? '从原工程启动游戏' : '只打开验收副本，不修改原工程'}
             >
@@ -999,7 +1016,7 @@ export function Run({ job, show, reuse, created, blocked, viewing, control, cont
             <button
               className={job.status === 'failed' || job.status === 'stopped' ? 'subtle' : 'primary'}
               disabled={opening}
-              onClick={preview}
+              onClick={() => preview()}
               title="打开保留的游戏副本，Unity 项目使用对应版本的编辑器"
             >
               <Play />
@@ -1141,9 +1158,7 @@ export function Run({ job, show, reuse, created, blocked, viewing, control, cont
               实测经验 · 参考 {job.usedPatterns?.length ?? 0} 条 · 积累 {job.learnedCount ?? 0} 条
               <ChevronDown />
             </summary>
-            {job.usedPatterns?.map((h) => (
-              <p key={h}>{h}</p>
-            ))}
+            {job.usedPatterns?.map((h) => <p key={h}>{h}</p>)}
           </details>
         )}
         {!live && job.task.mode === 'pi' && !job.lesson && (
@@ -1205,11 +1220,7 @@ export function Run({ job, show, reuse, created, blocked, viewing, control, cont
                 </span>
               ))}
             </div>
-            <ul>
-              {style.rules?.map((rule, i) => (
-                <li key={i}>{rule}</li>
-              ))}
-            </ul>
+            <ul>{style.rules?.map((rule, i) => <li key={i}>{rule}</li>)}</ul>
             {!!style.refinements?.length && (
               <>
                 <h4>保留的调整与偏好</h4>

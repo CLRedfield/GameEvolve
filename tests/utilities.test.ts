@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { layout } from '../src/storage/layout.js'
+import { checkedHome, dataLocation, layout, selectHome } from '../src/storage/layout.js'
+import { describeUsage, Meter } from '../src/storage/meter.js'
 import {
   indexInput,
   exportVersion,
   compactVersion,
   materializeVersion,
+  pinFirstStage,
   sealVersion,
   storeBlob,
   objectFile,
@@ -16,7 +18,8 @@ import { randomUUID, createHash } from 'node:crypto'
 import { link, mkdir, readFile, readdir, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { registerHooks } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
+import { ScenarioSchema } from '../src/browser/contracts.js'
 import { test, type TestContext } from 'node:test'
 import type { BrowserWindow } from 'electron'
 import { defaults } from '../src/desktop/preferences.js'
@@ -32,6 +35,55 @@ async function sandbox(t: TestContext, allowed: string[]) {
   })
   return root
 }
+
+test('资料库切换只建立新位置，不合并其他目录；显式位置优先、拒绝盘根', async (t) => {
+  const root = await sandbox(t, ['GameEvolve', 'profile', 'existing'])
+  const original = { ...process.env }
+  try {
+    process.env.LOCALAPPDATA = root
+    delete process.env.GAMEEVOLVE_HOME
+    const selected = join(root, 'profile')
+    await selectHome(selected)
+    assert.deepEqual(dataLocation(), { home: selected, source: 'preference' })
+    await mkdir(join(root, 'existing'))
+    await assert.rejects(selectHome(join(root, 'existing')), /已存在/)
+    process.env.GAMEEVOLVE_HOME = join(root, 'temporary')
+    assert.equal(dataLocation().source, 'environment')
+    await assert.rejects(selectHome(selected), /GAMEEVOLVE_HOME/)
+    assert.throws(() => checkedHome(parse(root).root))
+    assert.throws(() => checkedHome('relative'))
+  } finally {
+    for (const name of ['LOCALAPPDATA', 'GAMEEVOLVE_HOME']) {
+      if (original[name] === undefined) delete process.env[name]
+      else process.env[name] = original[name]
+    }
+  }
+})
+
+test('用量回执与请求分开计数；缓存和输出不重复计算，未知价格不算免费', () => {
+  const meter = new Meter(2)
+  const usage = {
+    input: 10,
+    output: 6,
+    reasoning: 3,
+    cacheRead: 5,
+    cacheWrite: 2,
+    totalTokens: 23,
+    cost: { total: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  }
+  meter.consume()
+  const initial = meter.snapshot()
+  meter.record(usage)
+  meter.consume()
+  meter.record({ ...usage, totalTokens: 0 })
+  assert.throws(meter.consume, /上限/)
+  assert.equal(initial.calls, 1)
+  assert.equal(meter.remaining(), 0)
+  assert.equal(meter.snapshot().priced, 0)
+  assert.match(describeUsage(meter.snapshot()), /23 tokens（1 次有统计）/)
+  meter.record({ ...usage, cost: { ...usage.cost, total: 0.024 } })
+  assert.match(describeUsage(meter.snapshot()), /46 tokens · 参考 \$0.0240（1 次有价格）/)
+})
 
 test('占用统计合并重复目录与硬链接，不跟随跨目录链接', async (t) => {
   const root = await sandbox(t, ['app', 'output', 'other'])
@@ -110,6 +162,14 @@ async function versionFixture(t: TestContext) {
   const { before, after } = await sealVersion(paths, output, edits, input)
   return { root, site, paths, output, play, names, before, after, edits, input }
 }
+
+test('首个可玩快照独立归档且不可覆盖', async (t) => {
+  const { output, before, after } = await versionFixture(t)
+  const scenario = ScenarioSchema.parse({ id: 'entry', width: 600, height: 400, steps: [{ id: 'start' }] })
+  await pinFirstStage(output, after, scenario)
+  await assert.rejects(pinFirstStage(output, before, scenario))
+  assert.deepEqual(await loadIndex(join(output, 'first'), 'play'), after)
+})
 
 test('导出独立工程只读已验收快照，不覆盖工作副本、原工程或旧导出；损坏对象不发布', async (t) => {
   const { root, site, paths, play, output, after } = await versionFixture(t)

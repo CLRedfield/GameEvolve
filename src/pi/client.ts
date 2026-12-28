@@ -70,6 +70,8 @@ const openAI = ['openai-codex', 'openai']
 // Only safe, actionable descriptions leave the model boundary. Provider
 // responses sometimes echo parts of the request or credentials in errors.
 function providerError(message: string) {
+  if (/authentication.+expired|refresh.token.+(?:invalid|expired|revoked)|token.expired/i.test(message))
+    return new ModelFailure('denied', '登录授权已过期。请在「设置 → 模型与账号」重新登录，再从保存点继续。')
   if (/\b(401|403)\b|unauthenticated|unauthorized|authenticat|invalid.api.key|token.+expired/i.test(message))
     return new ModelFailure('denied', '模型拒绝了请求。请检查 API 密钥和模型权限，或重新登录订阅账号。')
   if (/\b429\b|rate.limit|usage.limit|quota|insufficient.credits/i.test(message))
@@ -381,7 +383,12 @@ export async function submit<T>(
       return { action: 'continue' }
     },
   })
-  const unsubscribe = watch && agent.subscribe(watch.event)
+  const meter = session.getStore()?.meter
+  const unsubscribe = agent.subscribe((event) => {
+    watch?.event(event)
+    if (event.type === 'message_end' && event.message.role === 'assistant')
+      meter?.record(event.message.usage)
+  })
   // Abort immediately even if the provider is stalled before its next chunk.
   // The agent still receives cancellation; late events have no active listener.
   let rejectAbort!: (reason: unknown) => void

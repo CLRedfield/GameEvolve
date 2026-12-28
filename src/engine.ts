@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { sealVersion, type Index } from './storage/versions.js'
+import { pinFirstStage, sealVersion, type Index, type Version } from './storage/versions.js'
 import type { Status } from './core/contracts.js'
 import { resources, session } from './storage/runtime.js'
 import { storage } from './storage/layout.js'
@@ -15,7 +15,6 @@ import { writeReport } from './report/html.js'
 
 export const TaskSchema = OptionsSchema.omit({ output: true })
   .extend({
-    site: OptionsSchema.shape.site.or(z.literal('')),
     strategy: strategySchema.optional(),
     chat: z.boolean().optional(),
     skillOptions: skillOptionsSchema.optional(),
@@ -39,7 +38,16 @@ export const TaskSchema = OptionsSchema.omit({ output: true })
     timeout: z.int().min(1).max(3600).optional(),
   })
   .superRefine((task, ctx) => {
-    if (!task.site && (!task.chat || task.config || task.edit || task.entryGrant || task.access))
+    if (task.create && (task.chat || task.mode !== 'pi' || task.rounds === 0 || (!task.goal && !task.config)))
+      ctx.addIssue({ code: 'custom', message: '创造模式需要游戏构想、在线模型和至少一轮制作额度。' })
+    if (
+      !task.site &&
+      ((!task.chat && !task.create) ||
+        task.config ||
+        task.edit ||
+        task.entryGrant ||
+        (task.access && !task.create))
+    )
       ctx.addIssue({ code: 'custom', message: '请先选择游戏项目，或切换到仅聊天。' })
     if (task.chat && (task.mode !== 'pi' || !task.feedback))
       ctx.addIssue({ code: 'custom', message: '仅 Pi 支持对话，请输入问题。' })
@@ -93,16 +101,46 @@ export function managed(execute: Execute): Execute {
       if (!paths) return execute(task, output, root, active, log, hooks)
       let revision: { edits: Index; input: string } | undefined
       let verified = false
+      let first = false
+      let archived: { source: NonNullable<typeof revision>; version: Version } | undefined
+      const seal = async (source: NonNullable<typeof revision>) => {
+        if (archived?.source === source) return archived.version
+        const version = await sealVersion(
+          paths,
+          output,
+          source.edits,
+          source.input,
+          !!task.create &&
+            !task.edit &&
+            (!task.config || !!hooks.inheritAccess) &&
+            hooks.policy?.writeMode !== 'direct',
+        )
+        archived = { source, version }
+        return version
+      }
       const archive = async (status: Status) => {
         if (!revision || (status === 'failed' && (!verified || !revision.edits.size))) return
         active.throwIfAborted()
-        const version = await sealVersion(paths, output, revision.edits, revision.input)
+        const version = await seal(revision)
         active.throwIfAborted()
         await hooks.sealed?.(version, status)
         if (status === 'failed') log('已归档中断前通过复测的改动，可以导出副本或从这里继续。')
       }
       const taskHooks: RunHooks = {
         ...hooks,
+        stageVerified: async (project, engine) => {
+          if (!revision || !task.create || !project.production?.proofs.length) return
+          // A pause, cancellation, or subsequent planning failure must not
+          // make an accepted stage dependent on a future model response.
+          const version = await seal(revision)
+          if (!first && engine === 'web') {
+            await pinFirstStage(output, version.after, project.scenarios[0])
+            first = true
+            hooks.firstPlayable?.()
+            log('本次首个可玩版本已归档，后续制作不会改动这个版本。')
+          }
+          await hooks.stageVerified?.(project, engine)
+        },
         checkpoint: (ok) => {
           verified = ok
           hooks.checkpoint?.(ok)
@@ -135,7 +173,7 @@ export function managed(execute: Execute): Execute {
       active.throwIfAborted()
       await archive(result)
       return result
-    })
+    }, hooks.usage)
 }
 export const run = managed(perform)
 async function perform(

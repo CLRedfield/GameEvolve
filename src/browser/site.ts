@@ -5,12 +5,25 @@ import type { BrowserContext } from 'playwright'
 // This is a virtual origin: never open a port or bind a server to the user's machine.
 const origin = 'http://127.0.0.1:8147/'
 
+// Only the internal offline server can read through a sparse trial. No symlinks,
+// hard links, user scripts or writable shared asset paths enter the candidate.
+const overlays = new Map<string, { base: string; files: ReadonlySet<string>; writes: Set<string> }>()
+export function mountTrial(dir: string, base: string, files: ReadonlySet<string>, writes: string[]) {
+  overlays.set(dir, { base, files, writes: new Set(writes) })
+  return () => overlays.delete(dir)
+}
+export const resourceReads = new WeakMap<object, Set<string>>()
+
+export const servedPath = (root: string, path: string) =>
+  asset(root, origin + path.split('/').map(encodeURIComponent).join('/'))
+
 export async function asset(root: string, url: string): Promise<string> {
   if (!url.startsWith(origin)) throw new Error('禁止外部请求')
   // Validate the raw entry before WHATWG URL parsing can normalize away '..'.
   let path = decodeURIComponent(url.slice(origin.length).split(/[?#]/, 1)[0]!)
   if (!path || path.endsWith('/')) path += 'index.html'
-  const base = resolve(root)
+  const layer = overlays.get(root)
+  const base = resolve(layer && !layer.writes.has(path) && layer.files.has(path) ? layer.base : root)
   let file = base
   let info = await lstat(file)
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('站点必须是独立目录')
@@ -59,7 +72,15 @@ async function compile(file: string) {
   return result.outputText
 }
 
-export async function offline(context: BrowserContext, root: string, path: string, errors: string[]) {
+export async function offline(
+  context: BrowserContext,
+  root: string,
+  path: string,
+  errors: string[],
+  trace?: object,
+) {
+  const reads = new Set<string>()
+  if (trace) resourceReads.set(trace, reads)
   const entry = origin + path.replace(/^\//, '')
   await asset(root, entry)
   await context.route('**/*', async (route) => {
@@ -68,6 +89,10 @@ export async function offline(context: BrowserContext, root: string, path: strin
       if (!['GET', 'HEAD'].includes(request.method())) throw new Error('只支持读取静态资源')
       const module = request.resourceType() === 'script'
       const path = await (module ? script : asset)(root, request.url())
+      const parent = overlays.get(root)?.base
+      const file = relative(root, path)
+      const logical = parent && file.startsWith('..') ? relative(parent, path) : file
+      reads.add(logical.split('\\').join('/'))
       if (module && /\.ts$/i.test(path)) {
         await route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: await compile(path) })
       } else await route.fulfill({ path })

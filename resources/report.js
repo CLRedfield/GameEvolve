@@ -387,6 +387,60 @@ function renderReview(panel) {
   } else if (retained !== original) {
     panel.append(element("p", "问题数 " + original.issues.length + " → " + retained.issues.length, "accepted"));
   }
+  if (data.production) {
+    const {design, proofs} = data.production;
+    const details = element("details");
+    details.append(element("summary", design.title + " · 制作清单 " + proofs.length + " / " + design.stages.length));
+    for (const line of [design.vision, design.audience, design.controls, design.loop, "预计体量：" + design.duration, design.progression, design.presentation])
+      details.append(element("p", line));
+    const latest = proofs.at(-1);
+    const scopes = {observed:"已核实操作", complete:"已核实逐项或连续进度", sample:"仅抽测", endpoint:"已核实终点"};
+    for (const system of design.systems) details.append(element("p", system.name + "：" + [system.rules, system.transitions, system.tuning].filter(Boolean).join(" · ")));
+    if (design.architecture) {
+      details.append(element("strong", "工程结构 · " + design.architecture.choice));
+      for (const m of design.architecture.modules) details.append(element("p", m.path + " · " + m.role +
+        (m.kit ? " · " + m.kit : "") + (m.needs?.length ? " ← " + m.needs.join("、") : "")));
+    }
+    for (const study of design.studies || []) {
+      const result = latest?.measurements?.find(m => m.id === study.id);
+      details.append(element("p", "体验分析 · " + study.question + " · " + study.key + " / " + study.measure +
+        (result ? " = " + result.value + "（" + result.routes + " 条路线，" + result.observations + " 次观测）" : " · 待验证")));
+      for (const path of result?.paths || []) details.append(element("p", path.route + " · " + path.first + " → " +
+        path.last + " · " + path.distinct + " 种状态 · 最长连续 " + path.plateau + " 步未变", "muted"));
+    }
+    for (const entry of data.production.lessons || [])
+      details.append(element("p", "历史问题 · " + entry.stage + " · " + entry.issue, "muted"));
+    for (const test of proofs.flatMap(p => p.challenges || [])) details.append(element("p", "独立复查 · " + test.risk +
+      " · " + test.scenario + " / " + test.actions.join(" → ") + " · " + test.key + " = " + test.value));
+    for (const journey of design.journeys) details.append(element("p", "全程试玩：" + journey.route));
+    for (const stage of design.stages) {
+      const proof = proofs.find(s => s.stage === stage.id);
+      details.append(element("strong", (proof ? "已验收 · " : "待制作 · ") + stage.title));
+      details.append(element("p", stage.approach));
+      for (const item of design.items.filter(i => stage.items.includes(i.id))) {
+        details.append(element("p", item.title + " × " + item.quantity + item.unit + " · " + item.design + " · " + item.variety));
+        details.append(element("p", "验收：" + item.acceptance, "muted"));
+        const finding = proof?.findings.find(f => f.item === item.id);
+        if (finding) details.append(element("p", finding.reason, "accepted"));
+        const test = proof?.coverage.find(c => c.item === item.id);
+        const receipt = latest?.receipts?.find(r => r.item === item.id);
+        const rule = data.production.standards?.find(r => r.item === item.id);
+        if (rule) details.append(element("p", "独立要求 · " + rule.reason));
+        if (receipt) details.append(element("p", scopes[receipt.scope] + " · " + receipt.actions + " 次操作"));
+        if (item.generator) details.append(element("p", "生成规则 · " + item.generator));
+        for (const entry of item.catalog || []) details.append(element("p", (receipt?.witnessed.includes(entry.id) ? "已核实" : "未逐项核实") +
+          " · " + entry.id + " · " + entry.role + (entry.needs?.length ? " ← " + entry.needs.join("、") : "")));
+        if (test?.count !== undefined && (!receipt || receipt.scope === "sample")) details.append(element("p", "实测总量 + 玩法抽测，不代表逐个通关。", "muted"));
+        for (const index of test?.targets || []) {
+          const target = proof.criteria.targets[index], reading = proof.readings.find(r => r.target === index);
+          if (target && reading) details.append(element("p", "实测 · " + target.scenario + " / " + target.step +
+            " · " + (target.key === "*" ? target.metric : target.key) + " = " + reading.value));
+        }
+      }
+    }
+    for (const q of design.playtest) details.append(element("p", "待真人试玩：" + q));
+    panel.append(details);
+  }
   renderChanges(panel);
   for (const round of rounds) {
     const item = element("div", "", "item");

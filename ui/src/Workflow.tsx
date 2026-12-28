@@ -26,6 +26,7 @@ import './workflow.css'
 export type Control = (command: Command) => Promise<boolean>
 const tools: Record<Step['tool'], string> = {
   read: '读文件',
+  consult: '查阅制作档案',
   analyze: '静态检查',
   search: '搜索',
   inspect: '检查界面',
@@ -108,6 +109,214 @@ function Objectives({ flow }: { flow: Workflow }) {
           第 {board.revision} 次计划更新 · {board.reason}
         </small>
       )}
+    </section>
+  )
+}
+
+export function ProductionPlan({ flow }: { flow: Workflow }) {
+  const production = flow.production
+  if (!production) return null
+  const { design, proofs } = production
+  const latest = proofs.at(-1)
+  const outcomes = {
+    observed: '操作已核实',
+    complete: '逐项或连续进度已核实',
+    sample: '仅抽测',
+    endpoint: '终点已核实',
+  }
+  const done = new Map(proofs.map((proof) => [proof.stage, proof]))
+  const complete = proofs.reduce((n, proof) => n + proof.coverage.length, 0)
+  return (
+    <section className="production" aria-label="游戏制作进度">
+      <div className="production-heading">
+        <strong>{design.title}</strong>
+        <span>
+          {complete} / {design.items.length} 项内容已验收
+        </span>
+      </div>
+      <progress value={complete} max={design.items.length} aria-label="已验收内容" />
+      <p>{design.vision}</p>
+      <details>
+        <summary>游戏策划 · 第 {production.revision} 版</summary>
+        <dl>
+          {[
+            ['目标玩家', design.audience],
+            ['操作', design.controls],
+            ['核心循环', design.loop],
+            ['预计体量', design.duration],
+            ['节奏与成长', design.progression],
+            ...design.journeys.map((j) => ['全程试玩', j.route]),
+            ...design.systems.map((s) => [
+              s.name,
+              [s.rules, s.transitions, s.tuning].filter(Boolean).join(' · '),
+            ]),
+            ['视听方向', design.presentation],
+          ].map(([key, value], i) => (
+            <div key={i}>
+              <dt>{key}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+        {production.decisions.map((v, i) => (
+          <p key={i}>补充约定 · {v}</p>
+        ))}
+      </details>
+      {design.architecture && (
+        <details>
+          <summary>工程结构 · {design.architecture.modules.length} 个模块</summary>
+          <p>{design.architecture.choice}</p>
+          {design.architecture.modules.map((m) => (
+            <div key={m.path} className="production-item">
+              <strong>
+                {m.path}
+                {m.kit ? ' · ' + m.kit : ''}
+              </strong>
+              <p>{m.role}</p>
+              {!!m.needs?.length && <small>依赖 · {m.needs.join('、')}</small>}
+            </div>
+          ))}
+        </details>
+      )}
+      {!!design.studies?.length && (
+        <details>
+          <summary>
+            体验分析 · {latest?.measurements?.length ?? 0} / {design.studies.length}
+          </summary>
+          {design.studies.map((s) => {
+            const m = latest?.measurements?.find((v) => v.id === s.id)
+            return (
+              <div key={s.id} className="production-item">
+                <strong>{s.question}</strong>
+                <p>
+                  {s.key} · {s.measure} ·{' '}
+                  {m ? m.value + '（' + m.routes + ' 条路线，' + m.observations + ' 次观测）' : '待验证'}
+                </p>
+                {m?.paths?.map((path) => (
+                  <small key={path.route}>
+                    {path.route} · {path.first} → {path.last} · {path.distinct} 种状态 · 最长连续{' '}
+                    {path.plateau} 步未变
+                  </small>
+                ))}
+                {(s.min !== undefined || s.max !== undefined) && (
+                  <small>
+                    要求 · {s.min ?? '−∞'} 至 {s.max ?? '∞'}
+                  </small>
+                )}
+              </div>
+            )
+          })}
+        </details>
+      )}
+      {!!production.lessons?.length && (
+        <details>
+          <summary>历史问题 · {production.lessons.length}</summary>
+          {production.lessons.map((l, i) => (
+            <p key={i}>
+              {l.stage} · 第 {l.revision} 版 · {l.issue}
+            </p>
+          ))}
+        </details>
+      )}
+      {design.stages.map((s) => {
+        const proof = done.get(s.id)
+        const active = flow.board?.active === s.id
+        const waiting = s.after.filter((id) => !done.has(id))
+        const state = proof ? '已验收' : active ? '制作中' : waiting.length ? '等待' : '待制作'
+        return (
+          <details key={s.id}>
+            <summary>
+              <span className={proof ? 'verified' : active ? 'working' : ''}>{state}</span>
+              {s.title}
+            </summary>
+            <p>{s.approach}</p>
+            {!!waiting.length && (
+              <p>前置：{waiting.map((id) => design.stages.find((v) => v.id === id)?.title).join('、')}</p>
+            )}
+            {s.items.map((id) => {
+              const item = design.items.find((v) => v.id === id)
+              const tests = proof?.coverage.find((v) => v.item === id)
+              const receipt = latest?.receipts?.find((v) => v.item === id)
+              const rule = production.standards?.find((v) => v.item === id)
+              return (
+                item && (
+                  <div key={id} className="production-item">
+                    <strong>
+                      {item.title} · {item.quantity} {item.unit}
+                    </strong>
+                    <p>{item.design}</p>
+                    <p>{item.variety}</p>
+                    <p>验收要求 · {item.acceptance}</p>
+                    {item.generator && <p>生成规则 · {item.generator}</p>}
+                    {rule && (
+                      <p>
+                        独立要求 · {rule.reason}
+                        {rule.key && ' · ' + rule.key + ' = ' + rule.value}
+                      </p>
+                    )}
+                    {item.catalog && (
+                      <details>
+                        <summary>
+                          内容目录 · {receipt?.witnessed.length ?? 0} / {item.catalog.length} 项已核实
+                        </summary>
+                        {item.catalog.map((e) => (
+                          <p key={e.id}>
+                            {receipt?.witnessed.includes(e.id) ? '已核实' : '未逐项核实'} · {e.id} · {e.role}
+                            {!!e.needs?.length && <small>前置 · {e.needs.join('、')}</small>}
+                          </p>
+                        ))}
+                      </details>
+                    )}
+                    {receipt && (
+                      <p>
+                        {outcomes[receipt.scope]} · {receipt.routes.length} 条路线 · {receipt.actions} 次操作
+                      </p>
+                    )}
+                    {proofs
+                      .flatMap((p) => p.challenges ?? [])
+                      .filter((c) => c.item === id)
+                      .map((c, i) => (
+                        <small key={i}>
+                          独立复查 · {c.risk} · {c.key} = {String(c.value)}
+                        </small>
+                      ))}
+                    {proof && tests && (
+                      <>
+                        <p className="verified">
+                          验收结论 · {proof.findings.find((f) => f.item === id)?.reason}
+                        </p>
+                        {tests.count !== undefined && (!receipt || receipt.scope === 'sample') && (
+                          <p>实测总量 + 玩法抽测，不代表逐个通关。</p>
+                        )}
+                        {tests.targets.map((index) => {
+                          const t = proof.criteria.targets[index]
+                          const reading = proof.readings.find((r) => r.target === index)
+                          return (
+                            t &&
+                            reading && (
+                              <small key={index}>
+                                实测 · {t.scenario} / {t.step} · {t.key === '*' ? t.metric : t.key} ={' '}
+                                {String(reading.value)}
+                                {t.op === 'between' && '（要求 ' + t.value + ' – ' + t.upper + '）'}
+                              </small>
+                            )
+                          )
+                        })}
+                      </>
+                    )}
+                  </div>
+                )
+              )
+            })}
+          </details>
+        )
+      })}
+      <details>
+        <summary>留给真人试玩的问题</summary>
+        {design.playtest.map((v, i) => (
+          <p key={i}>{v}</p>
+        ))}
+      </details>
     </section>
   )
 }

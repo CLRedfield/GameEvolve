@@ -313,7 +313,7 @@ export function Settings({
         ),
         ...storage,
         number('maxCalls', '单任务模型调用上限', '读取技能后再次请求、复查和生图都计入次数。', 1, 500, '次'),
-        number('reserveGB', '保留磁盘空间', 'D 盘可用空间不足时停止，不切换到其他盘。', 1, 500, 'GiB'),
+        number('reserveGB', '保留磁盘空间', '资料库所在磁盘空间不足时停止，不切换到其他盘。', 1, 500, 'GiB'),
         number(
           'reserveMB',
           '保留系统内存',

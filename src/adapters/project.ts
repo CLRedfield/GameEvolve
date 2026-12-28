@@ -41,5 +41,8 @@ export const automatic = (path: string) =>
   !/(?:^|\/)(?:vendor|dist-libs|packages?|generated|libraries|external|sdk)\/|\.min\.(js|css)$|\.d\.ts$/i.test(
     path,
   )
+// New source modules live at the Web root in a reserved namespace. No
+// directories, manifests, hidden files, platform devices or build scripts.
+export const creationModule = (path: string) => /^ge-[a-z][a-z0-9_-]{0,55}\.(?:m?js|css|json|svg)$/.test(path)
 export const privateText =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-|ghp_|github_pat_)[\w-]{18,}|\bBearer\s+[\w.-]{20,}|(?:api[_-]?key|password|secret|access[_-]?token)["']?\s*[:=]\s*["'][^"'\r\n]{8,}/i

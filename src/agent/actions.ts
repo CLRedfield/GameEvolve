@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { Allowance } from './play-policy.js'
 import { availableTools, type Limits } from './capabilities.js'
 import { agendaSchema, diagnosisSchema } from './objectives.js'
+import { designSchema, coverageSchema } from './production-schema.js'
 import { methodSchema } from './method.js'
 import { motion } from '../browser/contracts.js'
 import { CriteriaSchema } from '../core/criteria.js'
@@ -107,6 +108,24 @@ const review = z.strictObject({ ...common, tool: z.literal('review'), scene: nam
 const basic = [
   z.strictObject({
     ...common,
+    tool: z.literal('consult'),
+    section: z.enum([
+      'design',
+      'decisions',
+      'items',
+      'modules',
+      'studies',
+      'standards',
+      'evidence',
+      'failures',
+      'routes',
+      'kit',
+    ]),
+    query: name.optional(),
+    offset: z.int().nonnegative().optional(),
+  }),
+  z.strictObject({
+    ...common,
     tool: z.literal('analyze'),
     paths: z.array(z.string().min(1).max(4096)).min(1).max(8),
   }),
@@ -136,26 +155,27 @@ const delivery = z.strictObject({
   reply: z.string().trim().min(1).max(10000),
   complete: z.boolean(),
 })
-const planning = [
+const experiment = z.strictObject({
+  title: name,
+  tool: z.literal('experiment'),
+  coverage: coverageSchema.optional(),
+  criteria: CriteriaSchema.extend({ targets: CriteriaSchema.shape.targets.max(32) }),
+  files: z.array(z.string().max(4096)).max(64).optional(),
+  scenes: z.array(sceneSchema).max(8),
+  reuse: z.array(name).max(8),
+  brief: z.string().trim().min(1).max(1600),
+  // Choose by names already present in the validated replay, never by a filesystem path.
+  designFrame: z.strictObject({ scenario: name, step: name }).optional(),
+  // A narrow user instruction takes precedence over the default art direction.
+  limitQuote: z.string().trim().min(2).max(240).optional(),
+  goalId: z.string().min(1).max(48).optional(),
+  method: methodSchema.optional(),
+})
+const preparation = [
   z.strictObject({ ...common, tool: z.literal('design') }),
   z.strictObject({ ...common, tool: z.literal('concept'), illustration: z.boolean().optional() }),
-  z.strictObject({
-    title: name,
-    tool: z.literal('experiment'),
-    criteria: CriteriaSchema,
-    files: z.array(z.string().max(4096)).max(64).optional(),
-    scenes: z.array(sceneSchema).max(8),
-    reuse: z.array(name).max(8),
-    brief: z.string().trim().min(1).max(1600),
-    // Choose by names already present in the validated replay, never by a filesystem path.
-    designFrame: z.strictObject({ scenario: name, step: name }).optional(),
-    // A narrow user instruction takes precedence over the default art direction.
-    limitQuote: z.string().trim().min(2).max(240).optional(),
-    goalId: z.string().min(1).max(48).optional(),
-    method: methodSchema.optional(),
-  }),
-  delivery,
 ] as const
+const planning = [...preparation, experiment, delivery] as const
 const action = z.discriminatedUnion('tool', [...insights, ...planning])
 export type Action = z.infer<typeof action>
 const header = {
@@ -164,7 +184,11 @@ const header = {
   diagnosis: diagnosisSchema.optional(),
   agenda: agendaSchema.optional(),
 }
-export const planSchema = z.strictObject({ ...header, actions: z.array(action).min(1).max(10) })
+export const planSchema = z.strictObject({
+  ...header,
+  production: designSchema.optional(),
+  actions: z.array(action).min(1).max(10),
+})
 export type Plan = z.infer<typeof planSchema>
 const edits = z
   .array(
@@ -231,7 +255,13 @@ export function toolsFor(budget: Allowance, constraints: Partial<Omit<Limits, 'p
     budget.explore ? inspect : inspect.extend({ explore: z.literal(false) }),
     playable,
     review,
-    ...planning,
+    ...preparation,
+    limits.create
+      ? experiment.required({ coverage: true, goalId: true }).extend({
+          scenes: z.array(sceneSchema.extend({ steps: sceneSchema.shape.steps.max(64) })).max(8),
+        })
+      : experiment.omit({ coverage: true }),
+    delivery,
     budget.probes ? draft : draft.extend({ preview: z.literal(false).optional() }),
     patch,
     replan,
@@ -243,7 +273,12 @@ export function toolsFor(budget: Allowance, constraints: Partial<Omit<Limits, 'p
   }
   return {
     capabilities: (trial: boolean) => availableTools(limits, trial),
-    plan: planSchema.extend({ actions: z.array(schema(false)).min(1).max(10) }) as z.ZodType<Plan>,
-    trial: trialSchema.extend({ action: schema(true) }) as z.ZodType<Trial>,
+    plan: (limits.create
+      ? planSchema.omit({ agenda: true, diagnosis: true })
+      : planSchema.omit({ production: true })
+    ).extend({ actions: z.array(schema(false)).min(1).max(10) }) as z.ZodType<Plan>,
+    trial: (limits.create ? trialSchema.omit({ agenda: true, diagnosis: true }) : trialSchema).extend({
+      action: schema(true),
+    }) as z.ZodType<Trial>,
   }
 }

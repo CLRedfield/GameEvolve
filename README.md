@@ -4,12 +4,12 @@
 </h1>
 
 <p align="center">
-  <strong>让 AI 试玩你的游戏，在副本里改代码，再按同一路线复测。</strong><br>
-  支持离线 Web 游戏和 Unity 工程。对照实机画面和代码差异，决定哪些改动值得留下。
+  <strong>从构想开始制作新游戏，或让 AI 试玩、改进已有游戏。</strong><br>
+  在独立副本里开发，按实际操作复测。支持离线 Web 游戏和 Unity 工程。
 </p>
 
 <p align="center">
-  <a href="https://github.com/CLRedfield/GameEvolve/releases/download/v1.8.0/GameEvolve-1.8.0-win-x64.zip"><strong>下载 GameEvolve 1.8.0 · Windows x64 便携版</strong></a>
+  <a href="https://github.com/CLRedfield/GameEvolve/releases/download/v1.9.0/GameEvolve-1.9.0-win-x64.zip"><strong>下载 GameEvolve 1.9.0 · Windows x64 便携版</strong></a>
   &nbsp; · &nbsp; <a href="#第一次运行">快速上手</a>
   &nbsp; · &nbsp; <a href="docs/guide.md">使用手册</a>
   &nbsp; · &nbsp; <a href="docs/guide.md#源码与命令行">源码与 CLI</a>
@@ -22,9 +22,19 @@
 
 **按钮放大了，还能进游戏吗？** 在演示游戏《潮汐灯塔》里，GameEvolve 把「开始航行」的字号从 **14 px** 调到 **32 px**，再点击按钮，确认能进入第一关「穿过浅滩」。这是 v1.7.0 按本地配置运行的实测结果，原工程没有改动。
 
+## 从构想开始
+
+用 **[创造游戏](docs/guide.md#创造游戏)** 把想法做成可以试玩和导出的工程。连接模型后选「创造游戏」，不选项目就从空白 Web 开始。也可以先在对话中讨论，再进入制作。
+
+> 做一款撤离探险游戏。每次深入都要在补给和背包空间之间取舍，撤离要有代价；第二次出发时玩家应该能换一种走法。具体体量和开发顺序由你定。
+
+想先审策划，在「+」里选「先规划」。展开策划可看规则、预计体量、内容差异和阶段验收条件。点「按方案继续」并发送才开始制作。还有内容没过验收时会列出缺口，可以从保留版继续；不会把首个可玩原型算成整个计划已完成。
+
+制作档案可按需记录具名内容、工程依赖、独立验收条件和体验分析。工作台和报告区分逐项核实、终点证据与抽测；实机评审还能另组输入路线查漏。中间版本按依赖复用已核实的证据，最终候选完整复测。详见[创造游戏的验收范围](docs/guide.md#创造游戏)。
+
 ## 第一次运行
 
-1. **解压启动。** 下载 [GameEvolve 1.8.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v1.8.0/GameEvolve-1.8.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`（请保留旁边的 `app` 文件夹），无需安装 Node.js。请确保 **D 盘可写**，程序会把会话和实验结果保存在 `D:\GameEvolve`。
+1. **解压启动。** 下载 [GameEvolve 1.9.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v1.9.0/GameEvolve-1.9.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`（请保留旁边的 `app` 文件夹），无需安装 Node.js。有 D 盘时默认沿用 `D:\GameEvolve`，没有 D 盘也能使用。首次体验可点「雾岬信号」，无需账号，几步就能看到本地实测和导出结果。
 2. **选择项目。** 点输入框下方的「选择项目」，打开你信任的游戏目录。
 
    | 游戏类型 | 选择哪个目录 | 本机需要 |

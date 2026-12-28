@@ -96,6 +96,12 @@ async function settings(opts: Options) {
 
 export async function execute(options: Options, deps: Dependencies): Promise<Status> {
   const opts = OptionsSchema.parse(options)
+  if (!opts.site && !opts.create) throw Error('请先选择游戏项目。')
+  if (
+    opts.create &&
+    (opts.mode !== 'pi' || !deps.planner || opts.rounds === 0 || deps.policy?.writeMode === 'direct')
+  )
+    throw Error('创造模式需要 Pi 规划器、独立副本和非零制作轮数。')
   const deadline = performance.now() + (opts.budgetMinutes ?? Infinity) * 60_000
   deps.signal?.throwIfAborted()
   const model = opts.mode === 'pi' ? deps.model : undefined
@@ -136,13 +142,14 @@ export async function execute(options: Options, deps: Dependencies): Promise<Sta
     opts.entry,
     deps.signal,
     scope,
-    deps.planner && opts.access === 'auto' && !opts.edit
+    deps.planner && (opts.access === 'auto' || (opts.create && !recipe && !opts.access)) && !opts.edit
       ? recipe
         ? deps.inheritAccess
           ? 'inherited'
           : 'fixed'
         : 'automatic'
       : 'fixed',
+    !!opts.create && !recipe,
   )
   if (ws.info.engine === 'unity') {
     if (opts.maxP95Ms || recipe?.max_p95_ms)

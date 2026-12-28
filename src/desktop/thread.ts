@@ -1,7 +1,7 @@
 import { requestLimit } from '../messages.js'
 import { z } from 'zod'
 import { strategySchema } from '../agent/contracts.js'
-import { chain, snapshotOf } from '../routes.js'
+import { chain, creating, snapshotOf } from '../routes.js'
 export { snapshotOf } from '../routes.js'
 import { skillOptionsSchema } from '../skill-options.js'
 import { modelControlsSchema, selectedFields } from '../model-controls.js'
@@ -11,6 +11,7 @@ import type { Job } from './shared.js'
 import type { Preferences } from './preferences.js'
 
 const optionsSchema = z.strictObject({
+  create: z.boolean().optional(),
   strategy: strategySchema.optional(),
   chat: z.boolean().optional(),
   mode: z.enum(['pi', 'local']).optional(),
@@ -106,6 +107,7 @@ export function continueTask(
   prefs: Preferences,
 ): Task {
   const {
+    create: requestedCreation,
     chat,
     strategy,
     mode = 'pi',
@@ -120,7 +122,8 @@ export function continueTask(
   if (mode === 'local' && chat) throw Error('本地回放不解释自然语言，请切换到 Pi。')
   const t = parent.task
   const source = snapshotOf(parent)
-  if (!source.site && !chat) throw Error('先选择项目，再让我检查或修改游戏。')
+  const create = (requestedCreation ?? creating(parent)) && mode === 'pi' && !chat && rounds !== 0
+  if (!source.site && !chat && !create) throw Error('先选择项目，再让我检查或修改游戏。')
   if (mode === 'pi' && !chat && !source.config && !text && !t.goal) throw Error('请先输入改进目标。')
   const model = controls
     ? { ...selectedFields(controls.selectedModel), subscriptionOnly: controls.subscriptionOnly }
@@ -130,6 +133,10 @@ export function continueTask(
   const imageMode = controls?.imageMode ?? prefs.imageMode
   return {
     ...source,
+    ...(create && {
+      create: true,
+      access: source.access ?? (source.config || source.edit ? undefined : 'auto'),
+    }),
     mode,
     rounds: mode === 'local' && !source.config ? 0 : (rounds ?? prefs.rounds),
     browser: t.browser ?? prefs.browser,

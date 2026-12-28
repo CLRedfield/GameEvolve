@@ -79,6 +79,7 @@ export function evaluate(
   baseline?: Evidence,
   criteria?: Criteria,
   permission = criteria,
+  existingScenes?: number,
 ): Evidence {
   const issues: Issue[] = [],
     errors: string[] = []
@@ -106,9 +107,14 @@ export function evaluate(
       const initial = baseline?.captures[index]?.frames[n]
       if (initial && !preservesScene(permission, scene.id, frame, initial))
         errors.push(where + '：活动场景发生未授权变化')
-      if (baseline && !initial) errors.push(where + '：缺少原版状态')
+      if (baseline && !initial && index < (existingScenes ?? project.scenarios.length))
+        errors.push(where + '：缺少原版状态')
       if (initial) {
-        const keys = unexpectedState(permission, scene.id, frame, initial)
+        // New systems can expose additional read-only fields during creation.
+        // Every pre-existing field remains protected, including previous stages.
+        const keys = unexpectedState(permission, scene.id, frame, initial).filter(
+          (key) => existingScenes === undefined || Object.hasOwn(initial.state, key),
+        )
         if (keys.length) {
           stateConflicts.push({ scenario: scene.id, step: step.id, keys })
           errors.push(where + '：只读状态与原版不一致（' + keys.join('、').slice(0, 180) + '）')

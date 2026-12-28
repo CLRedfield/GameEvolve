@@ -1,3 +1,4 @@
+import { describeUsage } from '../../src/storage/meter.js'
 import type { RunProgress } from '../../src/core/contracts.js'
 import { Reply } from './Reply.js'
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
@@ -13,6 +14,26 @@ import {
   CircleCheck,
 } from 'lucide-react'
 import { active, api, Dialog, message, type Job, type Result } from './common.js'
+
+export function Consumption({ job }: { job: Job }) {
+  const u = job.usage
+  if (!u?.calls) return null
+  return (
+    <details className="usage">
+      <summary>{describeUsage(u)}</summary>
+      {u.reported > 0 && (
+        <p>
+          输入 {u.input} · 输出 {u.output} · 缓存读写 {u.cached} tokens
+        </p>
+      )}
+      <p>
+        {u.calls > u.reported && u.calls - u.reported + ' 次请求没有用量回执。'}
+        {u.priced ? '参考价来自模型目录或服务回执，不是订阅账单。' : '没有价格数据，未估算费用。'}
+        重试和工具追问计入调用上限。
+      </p>
+    </details>
+  )
+}
 
 export function elapsedSeconds(job: Job, now: number) {
   const end = Math.min(job.ended ?? now, job.workflow?.waitingSince ?? Infinity)
@@ -30,10 +51,17 @@ function Elapsed({ job }: { job: Job }) {
   const seconds = elapsedSeconds(job, now)
   const format = (value: number) => String(value).padStart(2, '0')
   const hours = Math.floor(seconds / 3600)
+  const budget = job.task.budgetMinutes
+  const left = budget ? Math.max(0, Math.ceil(budget * 60) - seconds) : undefined
   return (
     <time title="任务耗时" className="elapsed">
       {hours ? hours + ':' : ''}
       {format(Math.floor(seconds / 60) % 60)}:{format(seconds % 60)}
+      {active(job) && left !== undefined && (
+        <span title="按执行时间估算；等待你确认时不计时。到期后不再开始新一轮。">
+          {' · 余 ' + Math.floor(left / 60) + ':' + format(left % 60)}
+        </span>
+      )}
     </time>
   )
 }

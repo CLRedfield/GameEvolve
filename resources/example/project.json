@@ -1,0 +1,116 @@
+{
+  "name": "雾岬信号",
+  "goal": "点亮信标，再试一次过载。验证成功、失败和两次重开。",
+  "style": {
+    "name": "雾岬信号",
+    "brief": "蓝调海岸与暖黄灯光的复古丝网印刷插画",
+    "rules": [
+      "保留海岬和灯塔，文字与信号明亮、清楚"
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "点亮",
+      "width": 1280,
+      "height": 720,
+      "path": "index.html",
+      "state": "@dom",
+      "steps": [
+        {
+          "id": "出发",
+          "expect": {
+            "brightness": 0,
+            "status": "playing"
+          }
+        },
+        {
+          "id": "第一次调光",
+          "click": "#two",
+          "expect": {
+            "brightness": 2
+          }
+        },
+        {
+          "id": "第二次调光",
+          "click": "#two",
+          "expect": {
+            "brightness": 4
+          }
+        },
+        {
+          "id": "点亮信标",
+          "click": "#three",
+          "delay_ms": 400,
+          "expect": {
+            "brightness": 7,
+            "status": "won",
+            "turns": 3
+          }
+        },
+        {
+          "id": "重来",
+          "click": "#reset",
+          "delay_ms": 400,
+          "expect": {
+            "brightness": 0,
+            "status": "playing",
+            "turns": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "过载",
+      "width": 390,
+      "height": 820,
+      "path": "index.html",
+      "reduced_motion": true,
+      "state": "@dom",
+      "steps": [
+        {
+          "id": "出发",
+          "expect": {
+            "brightness": 0
+          }
+        },
+        {
+          "id": "增加三格",
+          "click": "#three",
+          "expect": {
+            "brightness": 3
+          }
+        },
+        {
+          "id": "再加三格",
+          "click": "#three",
+          "expect": {
+            "brightness": 6
+          }
+        },
+        {
+          "id": "亮度过载",
+          "click": "#two",
+          "expect": {
+            "brightness": 8,
+            "status": "lost",
+            "turns": 3
+          }
+        },
+        {
+          "id": "重来",
+          "click": "#reset",
+          "expect": {
+            "brightness": 0,
+            "status": "playing",
+            "turns": 0
+          }
+        }
+      ]
+    }
+  ],
+  "editable": [
+    "index.html",
+    "signal.css",
+    "signal.js"
+  ]
+}

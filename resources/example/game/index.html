@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>雾岬信号</title>
+    <link rel="stylesheet" href="signal.css" />
+    <script defer src="signal.js"></script>
+  </head>
+  <body>
+    <div id="coast" aria-hidden="true"><div id="light"></div></div>
+    <main data-ge-scene="Beacon">
+      <h1>
+        <svg viewBox="0 0 60 60" aria-hidden="true">
+          <circle cx="30" cy="30" r="18" fill="none" stroke="currentColor" />
+          <path fill="currentColor" d="M30 0 35 25 60 30 35 35 30 60 25 35 0 30 25 25Z" /></svg
+        >雾岬信号
+      </h1>
+      <p id="rule">每次加 2 或 3 格，凑满 7 格点灯。</p>
+      <div role="status">
+        <div class="reading"><span id="level">0</span> / 7</div>
+        <div id="gauge" aria-hidden="true"></div>
+        <p id="result"></p>
+      </div>
+      <div class="controls">
+        <button id="two">+2</button>
+        <button id="three">+3</button>
+        <button id="reset"><span aria-hidden="true">↺</span> 重来</button>
+      </div>
+    </main>
+  </body>
+</html>

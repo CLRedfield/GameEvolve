@@ -75,13 +75,13 @@ async function verified(paths: Layout, id: string) {
 async function readVerified(paths: Layout, id: string) {
   const path = objectFile(paths, id)
   await regular(path)
-  if ((await lstat(path)).size > 16 * 1024 * 1024) throw Error('单个文件超出安全写回上限，请使用 D 盘副本。')
+  if ((await lstat(path)).size > 16 * 1024 * 1024) throw Error('单个文件超出安全写回上限，请使用隔离副本。')
   const bytes = await readFile(path)
   if (hash(bytes) !== id) throw Error('恢复点内容校验失败，未覆盖原文件。')
   return bytes
 }
 
-// Keep the recovery journal and both byte images on D:. Open an existing
+// Keep the recovery journal and both byte images in the data directory. Open an existing
 // file without truncation, then validate its actual handle before writing.
 // This also preserves the original ACL and never creates a sidecar file.
 async function replace(paths: Layout, file: string, expected: string, id: string) {

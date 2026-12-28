@@ -17,6 +17,7 @@ export type Thread = {
   title: string
 }
 const draft = z.object({
+  create: z.boolean().optional(),
   text: z.string().max(requestLimit),
   strategy: strategySchema.optional(),
   reply: z

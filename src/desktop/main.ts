@@ -1,6 +1,6 @@
 import { run, TaskSchema } from '../engine.js'
 import { legacyProfile } from './bootstrap.js'
-import { storage } from '../storage/layout.js'
+import { storage, dataLocation, inside } from '../storage/layout.js'
 import { resources } from '../storage/runtime.js'
 import { policies } from '../storage/policy.js'
 import { clipboard, app, BrowserWindow, dialog, ipcMain, shell, nativeTheme } from 'electron'
@@ -11,6 +11,7 @@ import { commandSchema, type Command } from '../agent/contracts.js'
 import { ProjectSchema } from '../core/contracts.js'
 import { identify } from '../adapters/project.js'
 import { openUnity } from '../adapters/cli.js'
+import { ScenarioSchema } from '../browser/contracts.js'
 import { previewGame } from '../browser/browser.js'
 import { trendFor } from './trends.js'
 import { artifact, frame, summary, readPatch, conceptPreview, buttonFrames } from '../report/results.js'
@@ -307,6 +308,15 @@ function start() {
       answer = undefined
     } else throw Error('仅接受授权回调地址或授权码')
   })
+  expose('example', async () => {
+    const demo = join(root, 'resources', 'example')
+    return store.start({
+      site: join(demo, 'game'),
+      config: join(demo, 'project.json'),
+      mode: 'local',
+      rounds: 0,
+    })
+  })
   expose('chooseSite', async () => {
     const {
       filePaths: [dir],
@@ -406,12 +416,14 @@ function start() {
         base && snapshotOf(base).site === task.site
           ? base.originalSite || base.task.site || task.site
           : task.site
-      if (!(await confirmUnity(task.site, project))) return null
+      if (task.site && !(await confirmUnity(task.site, project))) return null
       const origin = replacement
         ? (store.job(replacement).originalSite ?? project)
         : base?.originalSite || project
       if (
         store.data.prefs.writeMode === 'direct' &&
+        !task.create &&
+        !store.bundled(origin) &&
         task.mode !== 'init' &&
         (task.mode !== 'local' || !!task.config) &&
         task.rounds !== 0 &&
@@ -423,7 +435,7 @@ function start() {
             win,
             '允许本次会话自动写回此工程？',
             origin +
-              '\n仅在全部验收通过后更新原有文件及配套的独立原画。D 盘保存恢复点，检测到外部修改就停止。关闭应用或切换模式后重新确认。',
+              '\n仅在全部验收通过后更新原有文件及配套的独立原画。当前资料库保存恢复点，检测到外部修改就停止。关闭应用或切换模式后重新确认。',
             '允许写回',
           ))
         )
@@ -456,7 +468,11 @@ function start() {
             : resume
               ? '允许恢复此 Agent 任务？'
               : '允许本次任务使用在线模型？',
-          (task.site ? '项目：' + task.site : '仅聊天 · 未关联项目') +
+          (task.site
+            ? '项目：' + task.site
+            : task.create
+              ? '创造游戏 · 独立 Web 工程'
+              : '仅聊天 · 未关联项目') +
             (attachmentCount ? '\n这条消息还将发送 ' + attachmentCount + ' 张用户附带的参考图。' : '') +
             '\n将向 ' +
             model +
@@ -589,7 +605,8 @@ function start() {
       !!job.originalSite &&
       playable(job) &&
       isVersion(storage, join(job.output, 'play'))
-    return { ...(await summary(job.output)), trend: trendFor(job, store.data.jobs), exportable }
+    const detached = !!storage && !!job.originalSite && inside(storage.root, job.originalSite)
+    return { ...(await summary(job.output)), trend: trendFor(job, store.data.jobs), exportable, detached }
   })
   expose('exportProject', async (id) => {
     const job = store.job(id)
@@ -605,6 +622,7 @@ function start() {
     })
     if (canceled || !parent) return
     const destination = await store.exportProject(id, parent)
+    store.remember(destination)
     shell.showItemInFolder(destination)
     return destination
   })
@@ -612,18 +630,23 @@ function start() {
   win.once('closed', () => {
     for (const pending of previews.values()) void pending.then((p) => p.close()).catch(() => {})
   })
-  expose('preview', async (id, adopted = false) => {
+  expose('preview', async (id, adopted: boolean | 'first' = false) => {
     const job = store.job(id)
+    const first = adopted === 'first'
+    if (first && (!job.task.create || !job.firstPlayableAt)) throw Error('没有已归档的首版。')
     if (
-      typeof adopted !== 'boolean' ||
-      (adopted && (!job.originalSite || job.delivery?.state !== 'applied' || job.status !== 'passed'))
+      !first &&
+      (typeof adopted !== 'boolean' ||
+        (adopted && (!job.originalSite || job.delivery?.state !== 'applied' || job.status !== 'passed')))
     )
       throw Error('尚未采纳到原工程。')
-    if (!playable(job)) throw Error('请在任务结束、等待回答或暂停后试玩已通过检查的副本。')
-    if (!adopted) await materializeVersion(join(job.output, 'play'))
-    const root = adopted ? job.originalSite! : await artifact(job.output, 'play')
-    const config = await artifact(job.output, 'config')
-    const project = ProjectSchema.parse(JSON.parse(await readFile(config, 'utf8')))
+    if (!first && !playable(job)) throw Error('请在任务结束、等待回答或暂停后试玩已通过检查的副本。')
+    const output = first ? join(job.output, 'first') : job.output
+    if (adopted !== true) await materializeVersion(join(output, 'play'))
+    const root = adopted === true ? job.originalSite! : await artifact(output, 'play')
+    const scenario = first
+      ? ScenarioSchema.parse(JSON.parse(await readFile(join(output, 'scenario.json'), 'utf8')))
+      : ProjectSchema.parse(JSON.parse(await readFile(await artifact(output, 'config'), 'utf8'))).scenarios[0]
     const info = await identify(root)
     if (info.engine === 'unity') {
       if (adopted) throw Error('已采纳。请在原 Unity 工程内进入 Play 模式。')
@@ -638,23 +661,25 @@ function start() {
       }
       return
     }
-    const key = adopted ? id + ':original' : id
+    const key = first ? id + ':first' : adopted ? id + ':original' : id
     const current = previews.get(key)
     if (current) return (await current).page.bringToFront()
-    const opening = previewGame(root, project.scenarios[0], job.task.browser ?? 'chrome')
+    const opening = previewGame(root, scenario, job.task.browser ?? 'chrome')
     previews.set(key, opening)
     store.previews.add(id)
     try {
       const { page } = await opening
       const close = () => {
         previews.delete(key)
-        if (!previews.has(id) && !previews.has(id + ':original')) store.previews.delete(id)
+        if (!previews.has(id) && !previews.has(id + ':original') && !previews.has(id + ':first'))
+          store.previews.delete(id)
       }
       page.once('close', close)
       if (page.isClosed()) close()
     } catch (e) {
       previews.delete(key)
-      if (!previews.has(id) && !previews.has(id + ':original')) store.previews.delete(id)
+      if (!previews.has(id) && !previews.has(id + ':original') && !previews.has(id + ':first'))
+        store.previews.delete(id)
       throw e
     }
   })
@@ -718,7 +743,7 @@ else {
   app
     .whenReady()
     .then(async () => {
-      if (!process.env.GAMEEVOLVE_HOME)
+      if (dataLocation().source === 'default')
         await migrate(storage!, legacyProfile, (raw) => {
           const data = savedState.parse(raw)
           return {

@@ -390,7 +390,7 @@ export function Studio({
                   />
                 </label>
                 <small>
-                  保存在 D:\GameEvolve\Skills\，不会覆盖同名技能。启用后，相关任务可向模型发送该技能内容。
+                  保存在当前资料库的 Skills 目录，不会覆盖同名技能。启用后，相关任务可向模型发送该技能内容。
                 </small>
                 <div className="row">
                   <button className="flat" disabled={busy} onClick={() => edit(undefined)}>

@@ -1,6 +1,6 @@
 // Build a portable Electron directory from the existing lockfile and installed runtime.
 // Electron's own loader installs its runtime when absent. Releases are never reused.
-import { windowsHome, inside, plainPath } from '../dist/src/storage/layout.js'
+import { dataLocation, checkedHome } from '../dist/src/storage/layout.js'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { constants, lstatSync } from 'node:fs'
@@ -30,11 +30,9 @@ const compiler = join(process.env.SystemRoot ?? 'C:\\Windows', 'Microsoft.NET/Fr
 
 function destination() {
   const { values } = parseArgs({ options: { out: { type: 'string' } } })
-  const base = join(windowsHome, 'Releases')
+  const base = join(dataLocation().home, 'Releases')
   const path = values.out ?? join(base, Date.now() + '-' + randomUUID().slice(0, 8))
-  if (!isAbsolute(path) || !inside(base, path) || !relative(base, path))
-    throw Error('--out 必须在 ' + base + ' 下')
-  return plainPath(resolve(path))
+  return checkedHome(path)
 }
 
 async function encoder() {

@@ -151,6 +151,15 @@ export function playable(job: Job) {
   return job.checkpoint ?? (job.status === 'passed' || job.status === 'partial')
 }
 
+export function creating(job: Job) {
+  const p = job.workflow?.production
+  return (
+    !!job.task.create &&
+    !job.forkRound &&
+    (!p || p.proofs.length < p.design.stages.length || job.status !== 'passed')
+  )
+}
+
 // Renderer configuration, manual follow-ups, queue hand-offs and interruption
 // recovery must all select the same version. A plan is not a playable build.
 export function snapshotOf(
@@ -161,6 +170,8 @@ export function snapshotOf(
   const site = frozen?.site ? output + sep + 'input' : t.site
   const access = t.access === 'auto' && !t.edit ? { access: t.access } : {}
   const project = 'project.json'
+  if (creating(job) && job.workflow?.production && !playable(job) && site)
+    return { ...access, site, config: output + sep + project }
   if (playable(job) || (t.mode === 'init' && job.status === 'passed'))
     return {
       ...access,

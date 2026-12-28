@@ -1019,6 +1019,12 @@ test('先验措辞不能代替证据或授权；同一工具目录允许不同�
     restricted.plan.safeParse({ reason: '', actions: [{ tool: 'concept', title: '图' }] }).success,
     false,
   )
+  const initial = resolveMethod({ layout: 'recompose', art: 'refine' }, undefined, 'initial', false)
+  assert.equal(initial.visualScope, undefined)
+  assert.equal(initial.method.layout, 'recompose')
+  assert.throws(() => resolveMethod({ art: 'redirect' }, undefined, 'initial', false))
+  assert.throws(() => resolveMethod({ assets: 'illustration' }, undefined, 'initial', false))
+  assert.throws(() => resolveMethod({ layout: 'recompose' }, undefined, false, false))
   const art = resolveMethod({ layout: 'preserve', art: 'redirect', edit: 'file' }, undefined, true, false)
   assert.equal(art.visualScope, 'balanced')
   assert.equal(art.method.layout, 'preserve')

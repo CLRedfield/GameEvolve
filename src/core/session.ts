@@ -1,8 +1,14 @@
+import { Browser } from '../browser/index.js'
+import { session } from '../storage/runtime.js'
+import { RegressionIndex } from './regression.js'
+import { checkChallenge, EvidenceGap } from '../agent/product.js'
+import type { Challenge } from '../agent/production-schema.js'
 import { isDeepStrictEqual } from 'node:util'
 import { availableParallelism, freemem } from 'node:os'
 import { journeyStats } from './timeline.js'
 import { visualChoice, winner } from './competition.js'
 import { pendingTitles, settle } from '../agent/objectives.js'
+import { retainedCriteria, type StageProof } from '../agent/production.js'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -10,7 +16,7 @@ import { join } from 'node:path'
 import { buttonImage, buttonPoses } from '../browser/contracts.js'
 import { type GameAdapter, replayAll } from '../adapters/index.js'
 import type { Dependencies, Evidence, FailureGate, Project, Proposal, Status } from './contracts.js'
-import { InvalidEdit, type Sources } from './edits.js'
+import { InvalidEdit, patch as applyEdits, type Sources } from './edits.js'
 import { retainedChanges } from './changes.js'
 import { applyGuidance, type ArtDirector } from './art.js'
 import { suggestions } from './planner.js'
@@ -72,7 +78,11 @@ function describeScan(checks: number, issues: Evidence['issues']) {
 }
 
 export class Session {
+  private proofs = new WeakMap<Evidence, StageProof>()
+  private acceptedProof?: StageProof
+  private publishedProof?: StageProof
   replanning?: string
+  evidenceGap?: string
   get feedback() {
     return this.rounds.slice(-4).map((r) => ({
       hypothesis: r.hypothesis,
@@ -98,6 +108,19 @@ export class Session {
   }
   private readonly criteria?: Criteria
   private readonly concurrent: boolean
+  private readonly workers: number
+  private reusable?: RegressionIndex
+  private untouched: number[] = []
+  private readonly repeats = new WeakMap<Evidence['captures'], Evidence['captures']>()
+  private get cacheable() {
+    return (
+      !!this.deps.productionStage &&
+      !this.visual &&
+      this.browser instanceof Browser &&
+      !this.project.max_p95_ms &&
+      !this.criteria?.targets.some((t) => ['response_ms', 'p95'].includes(t.metric))
+    )
+  }
   private readonly prototypes = new Set<string>()
   private get visual() {
     return !!this.deps.model && this.criteria?.visual !== false
@@ -192,6 +215,14 @@ export class Session {
       project.scenarios.every((s) => s.muted && s.width * s.height <= 1920 * 1080) &&
       availableParallelism() >= (video ? 8 : 4) &&
       freemem() >= ((deps.policy?.reserveMB ?? 1024) + (video ? 3072 : 2048)) * 2 ** 20
+    this.workers =
+      deps.productionStage &&
+      this.concurrent &&
+      availableParallelism() >= 16 &&
+      freemem() >= ((deps.policy?.reserveMB ?? 1024) + (video ? 6144 : 4096)) * 2 ** 20 &&
+      project.scenarios.every((s) => s.width * s.height <= 1280 * 720)
+        ? 4
+        : 2
     this.limits = [
       '帧间隔包含截图开销，不代表目标设备性能。',
       this.preview
@@ -217,6 +248,10 @@ export class Session {
   /** Keep the rubric fixed. Later rounds and resumed runs inherit only accepted style decisions. */
   private retainedRecipe(): Project {
     const recipe = structuredClone(this.project)
+    if (this.acceptedProof) {
+      recipe.production!.proofs.push(this.acceptedProof)
+      recipe.editable = this.ws.retainedFiles
+    }
     for (const r of this.rounds) {
       if (this.directed || r.decision !== 'accepted' || !r.refinement.trim()) continue
       recipe.style.refinements.push(r.refinement)
@@ -227,6 +262,11 @@ export class Session {
   }
 
   private async checkpoint(status: Status, reason: string): Promise<Status> {
+    const stage = this.deps.productionStage
+    if (stage && status === 'passed' && !this.acceptedProof) {
+      status = 'partial'
+      reason = '本阶段尚无通过复测和逐项核对的版本。'
+    }
     if (this.journey.stages.length && (!this.rounds.length || this.rounds[0].errors.length)) {
       // Never replace a verified project with an unusable next-stage baseline.
       this.deps.log('后续阶段未能建立基线，沿用上一阶段保存点：' + reason)
@@ -234,7 +274,24 @@ export class Session {
       return 'partial'
     }
     const out = this.ws.output
-    const recipe = this.retainedRecipe()
+    const recipe =
+      stage && !this.acceptedProof
+        ? { ...stage.previous, editable: this.project.editable }
+        : this.retainedRecipe()
+    if (stage && recipe.production) {
+      const production = recipe.production
+      const lessons = [...(production.lessons ?? [])]
+      for (const r of this.rounds) {
+        if (r.decision !== 'rejected' || !r.reason.trim()) continue
+        const issue = r.reason.trim().slice(0, 700)
+        if (!lessons.some((l) => l.stage === stage.id && l.issue === issue))
+          lessons.push({ stage: stage.id, issue, revision: production.revision })
+      }
+      if (lessons.length) {
+        production.lessons = lessons.slice(-32)
+        this.project.production!.lessons = production.lessons
+      }
+    }
     const current = await this.ws.read()
     const { changes, patch } = retainedChanges(this.journey.original, current)
     const journal = this.journey
@@ -255,7 +312,7 @@ export class Session {
       },
     ]
     const progress = this.deps.controller?.current.board
-    const board = progress && settle(progress, status === 'passed')
+    const board = progress && settle(progress, status === 'passed' || !!this.acceptedProof)
     const pending = board ? pendingTitles(board) : []
     const incomplete = !!pending.length && status === 'passed'
     const overall = incomplete ? 'partial' : status
@@ -281,6 +338,7 @@ export class Session {
     // the actual follow-up request, not the first task of the conversation.
     const goal = this.deps.controller?.current.goal || recipe.goal
     const data = {
+      usage: session.getStore()?.meter?.snapshot(),
       visualPreview,
       ...(this.pairRandom && { pairedRandom: true }),
       quality,
@@ -292,6 +350,7 @@ export class Session {
       visualScope: this.deps.profile?.visualScope,
       wholeFiles: rounds.some((r) => r.edits.some((e) => !e.before)),
       board,
+      production: recipe.production,
       project: recipe.name,
       goal,
       status: overall,
@@ -305,7 +364,10 @@ export class Session {
       artwork:
         artwork && Object.values(current).some((value) => value.includes(artwork)) ? artwork : undefined,
       initial_style: journal.initialStyle,
-      play: this.rounds.length && !this.rounds[0].errors.length ? 'play/' + playable : null,
+      play:
+        this.rounds.length && !this.rounds[0].errors.length && (!stage || recipe.production?.proofs.length)
+          ? 'play/' + playable
+          : null,
       best,
       rounds,
     }
@@ -313,6 +375,8 @@ export class Session {
     if (recipe.notebook)
       recipe.style.refinements = recipe.style.refinements.filter((x) => !x.startsWith('玩家反馈：'))
     await save(join(out, 'project.json'), recipe)
+    if (stage && recipe.production && progress && board)
+      this.deps.controller?.production(recipe.production, this.acceptedProof ? board : progress)
     await writeAtomic(join(out, 'changes.patch'), patch)
     await saveRun(out, data)
     if (visualPreview) this.deps.previewReady?.()
@@ -332,7 +396,6 @@ export class Session {
             : changes.files.length + ' 个文件'
         lines.push('我在副本里改了 ' + files + '。')
       } else if (attempts && !changes.files.length) lines.push('这次试了 ' + attempts + ' 轮，没有保留改动。')
-      else if (!this.project.max_rounds) lines.push('这次只检查了游戏，没有改文件。')
       if (overall !== 'passed' || !changes.files.length) lines.push(detail.replace(/[。.]+$/, '') + '。')
       if (valid) {
         const count = measured?.retained.filter((t) => t.count > 0 && t.count === t.passed).length ?? 0
@@ -360,12 +423,20 @@ export class Session {
     }
     this.deps.outcome?.(lines.join('').slice(0, 1400))
     if (valid && quality) this.deps.quality?.(quality)
-    if (valid && this.criteria && this.deps.objective) {
+    if (stage && recipe.production) {
+      this.deps.controller?.contract(retainedCriteria(recipe.production))
+    } else if (valid && this.criteria && this.deps.objective) {
       const unfinished =
         status === 'passed'
           ? undefined
           : { criteria: this.deps.objective, visualChange: !!this.initialDesign }
       this.deps.controller?.contract(this.criteria, unfinished)
+    }
+    // Persist before the interactive boundary, but notify only once when
+    // the closing checkpoint carries the very same proof.
+    if (valid && stage && this.acceptedProof && this.acceptedProof !== this.publishedProof) {
+      await this.deps.stageVerified?.(recipe, this.ws.info.engine)
+      this.publishedProof = this.acceptedProof
     }
     this.deps.checkpoint?.(valid)
     this.deps.receipt?.({
@@ -374,6 +445,7 @@ export class Session {
       status: overall,
       stages,
       pending,
+      production: recipe.production,
       reason: detail,
       valid,
       measured,
@@ -408,23 +480,66 @@ export class Session {
   }
 
   private async observe(root: string, name: string, baseline?: Evidence, repeat = false): Promise<Evidence> {
-    const scenarios = this.pairRandom ? pairedScenes(this.project.scenarios) : this.project.scenarios
+    // Brand new controls cannot be clicked on the old build. Never fabricate
+    // before-frames: old routes still run twice, additions run on each candidate.
+    const stage = this.deps.productionStage
+    const before = stage && root === this.ws.root
+    const project = before ? stage.previous : this.project
+    const scenarios = this.pairRandom ? pairedScenes(project.scenarios) : project.scenarios
     const progress = this.ws.info.engine === 'web' ? this.deps.progress : undefined
-    const total = scenarios.reduce((count, scene) => count + scene.steps.length, 0)
+    const prior = this.reusable
+    const cached = new Set(before && prior ? scenarios.map((_, i) => i) : this.untouched)
+    const indices = scenarios.flatMap((_, i) => (cached.has(i) ? [] : [i]))
+    const fresh = indices.map((i) => scenarios[i])
+    const total = fresh.reduce((count, scene) => count + scene.steps.length, 0)
     const version = root === this.ws.root ? 'original' : 'candidate'
     let completed = 0
     let captures
     try {
-      progress?.({ phase: 'replay', version, repeat, total, completed })
-      captures = await replayAll(this.browser, root, scenarios, this.ws.output, name, this.deps.signal, {
+      if (fresh.length) progress?.({ phase: 'replay', version, repeat, total, completed })
+      const batch = await replayAll(this.browser, root, fresh, this.ws.output, name, this.deps.signal, {
         concurrent: this.concurrent,
+        workers: this.workers,
+        indices,
         captured: (scene, step) =>
           progress?.({ phase: 'replay', version, repeat, total, completed: ++completed, scene, step }),
       })
+      let next = 0
+      captures = scenarios.map((_, i) =>
+        cached.has(i) ? (repeat ? prior!.second : prior!.first)[i] : batch[next++],
+      )
+      if (!repeat && cached.size) {
+        const note =
+          (before ? '基线' : '增量回归') +
+          '：复用 ' +
+          cached.size +
+          ' 条已双测路线，本次重跑 ' +
+          fresh.length +
+          ' 条。'
+        this.deps.log(note)
+        this.limits.push(note)
+      }
     } finally {
-      progress?.()
+      if (fresh.length) progress?.()
     }
-    const evidence = evaluate(this.project, captures, baseline, this.criteria, this.deps.objective)
+    const evidence = evaluate(
+      project,
+      captures,
+      baseline,
+      before ? retainedCriteria(project.production!) : this.criteria,
+      this.deps.objective,
+      stage?.previous.scenarios.length,
+    )
+    if (before)
+      evidence.issues.push({
+        scenario: project.scenarios[0].id,
+        step: project.scenarios[0].steps[0].id,
+        kind: 'target:production',
+        probe: this.title,
+        message: '待制作并核验：' + this.title,
+        actual: '尚未验证',
+        target: '完成阶段内容与试玩',
+      })
     if (baseline && !evidence.errors.length)
       evidence.errors.push(
         ...interactionErrors(baseline.captures, captures, this.project, this.deps.objective ?? this.criteria),
@@ -435,6 +550,17 @@ export class Session {
   private async repeat(root: string, name: string, first: Evidence, baseline: Evidence) {
     const repeat = await this.observe(root, name, baseline, true)
     const errors = verifyRepeat(first, repeat)
+    if (!errors.length && root !== this.ws.root && this.deps.productionStage) {
+      try {
+        this.deps.productionStage.confirm(repeat)
+      } catch (error) {
+        if (error instanceof EvidenceGap) {
+          this.evidenceGap = '补充验收路线：' + error.message
+        }
+        errors.push('制作复测：' + (error instanceof Error ? error.message : String(error)))
+      }
+    }
+    if (!errors.length) this.repeats.set(first.captures, repeat.captures)
     first.errors.push(...errors)
     let note: string | undefined
     if (!errors.length && first === baseline) {
@@ -524,11 +650,19 @@ export class Session {
     const current = this.retainedRecipe()
     delete current.memory
     const inspection = blindEvidence(evidence)
+    const comparison = blind && best ? blindEvidence(best) : undefined
+    // Blind comparison requires matched pairs. New routes have no "before";
+    // the production audit sees them and verifies the full candidate separately.
+    if (this.deps.productionStage) {
+      current.scenarios = structuredClone(this.deps.productionStage.previous.scenarios)
+      inspection.captures = inspection.captures.slice(0, current.scenarios.length)
+      if (comparison) comparison.captures = comparison.captures.slice(0, current.scenarios.length)
+    }
     await model.review(
       current,
       this.ws.output,
       inspection,
-      blind && best ? blindEvidence(best) : undefined,
+      comparison,
       !blind,
       this.deps.profile?.visualScope,
     )
@@ -552,7 +686,8 @@ export class Session {
     if (target) frames.sort((a, b) => Number(b.focus) - Number(a.focus))
     for (const { i, n, frame } of frames) {
       this.deps.signal?.throwIfAborted()
-      const other = best.captures[i].frames[n]
+      const other = best.captures[i]?.frames[n]
+      if (!other) continue
       const a = await readFile(join(this.ws.output, frame.image))
       const b = await readFile(join(this.ws.output, other.image))
       if (!a.equals(b)) return { scene: i, step: n }
@@ -601,6 +736,37 @@ export class Session {
     return tried
   }
 
+  // A reviewer can compose a withheld route from the game's existing inputs,
+  // not inject arbitrary selectors, script, URL or state. Run it twice.
+  private async challenge(root: string, label: string, test: Challenge) {
+    const scene = this.project.scenarios.find((s) => s.id === test.scenario)
+    const start = scene?.steps[0]
+    if (!scene || !start || start.click || start.key || start.point) throw Error('独立复查须从无输入观察开始')
+    const steps = test.actions.map((id, i) => {
+      const step = scene.steps.find((s) => s.id === id)
+      if (!step || !(step.click || step.key || step.point)) throw Error('复查只能组合已授权的输入：' + id)
+      return { ...step, id: 'probe-' + i, guarded: true, expect: {}, text: {} }
+    })
+    const route = { ...scene, steps: [{ ...start, id: 'opening' }, ...steps] }
+    let states
+    for (const suffix of ['-a', '-b']) {
+      if (this.expired) throw Error('独立复查时间不足')
+      const [capture] = await replayAll(
+        this.browser,
+        root,
+        [route],
+        this.ws.output,
+        label + suffix,
+        this.deps.signal,
+      )
+      await save(join(this.ws.output, 'evidence', label + suffix, 'check.json'), { test, capture })
+      checkChallenge(test, capture)
+      const observed = capture.frames.map((f) => f.state)
+      if (states && !isDeepStrictEqual(states, observed)) throw Error('独立复查结果漂移：' + test.risk)
+      states = observed
+    }
+    this.deps.log('独立复查通过：' + test.risk)
+  }
   private async attempt(n: number, change: Proposal, id: string, baseline: Evidence, best: Evidence) {
     let evidence: Evidence = { captures: [], issues: [], errors: [], visual: {} }
     let gate: FailureGate | undefined
@@ -618,6 +784,15 @@ export class Session {
         change.edits,
         async (root) => {
           const label = 'round-' + (this.offset + n)
+          const changed = [...new Set(change.edits.map((e) => e.path))]
+          const stage = this.deps.productionStage
+          this.untouched =
+            stage &&
+            !stage.final &&
+            this.reusable &&
+            (await this.reusable.matches(this.ws.root, stage.previous, this.deps.signal))
+              ? this.reusable.unaffected(changed, this.project.scenarios)
+              : []
           evidence = await this.observe(root, label, baseline)
           const failure = regression(best, evidence)
           if (failure) return reject(evidence.errors.length ? 'replay' : 'regression', failure)
@@ -718,11 +893,36 @@ export class Session {
             baseline,
             this.criteria,
             this.deps.objective,
+            this.deps.productionStage?.previous.scenarios.length,
           )
           await this.repeat(root, label + '-repeat', measured, baseline)
           if (measured.errors.length) {
             evidence.errors.push(...measured.errors)
             return reject('repeat', measured.errors[0])
+          }
+          if (this.deps.productionStage) {
+            if (evidence.issues.length) return reject('objective', '制作阶段仍有未通过的检查')
+            const source = await this.ws.read()
+            const files = {
+              ...source,
+              ...applyEdits(source, change.edits, this.deps.method?.edit === 'file'),
+            }
+            try {
+              let probe = 0
+              this.proofs.set(
+                evidence,
+                await this.deps.productionStage.verify(evidence, files, changed, (test) =>
+                  this.challenge(root, label + '-probe-' + ++probe, test),
+                ),
+              )
+            } catch (error) {
+              this.deps.signal?.throwIfAborted()
+              return reject(
+                'objective',
+                '制作验收：' + (error instanceof Error ? error.message : String(error)),
+              )
+            }
+            if (this.expired) return reject('objective', '已到时间预算，未采纳')
           }
           if (this.deps.hasSteering?.()) return reject('redirect', '收到新引导，未把旧方向的候选写入保留版')
           if (change.prototype && evidence.issues.some((i) => i.kind !== 'visual'))
@@ -739,6 +939,7 @@ export class Session {
           return !prototype
         },
         this.deps.method ? this.deps.method.edit === 'file' : this.ws.visualScope !== 'small',
+        this.browser instanceof Browser,
       )
       return { evidence, keep, reason, prototype, gate }
     } catch (error) {
@@ -813,7 +1014,14 @@ export class Session {
     const pick = eligible[chosen]
     if (this.expired || this.deps.hasSteering?.()) return results
     if (!isDeepStrictEqual(files, await this.ws.read())) throw Error('候选对照期间保留版变化。')
-    const check = evaluate(this.project, pick.evidence.captures, baseline, this.criteria, this.deps.objective)
+    const check = evaluate(
+      this.project,
+      pick.evidence.captures,
+      baseline,
+      this.criteria,
+      this.deps.objective,
+      this.deps.productionStage?.previous.scenarios.length,
+    )
     pick.keep = await this.ws.trial(
       pick.change.edits,
       async (root) => {
@@ -868,8 +1076,18 @@ export class Session {
   async run(): Promise<Status> {
     try {
       // The previous checkpoint stays usable while we verify additions to its contract.
-      if (this.stage === 1) await save(join(this.ws.output, 'project.json'), this.project)
-      this.deps.log('建立基线：重复回放并核实状态')
+      if (this.stage === 1)
+        await save(join(this.ws.output, 'project.json'), this.deps.productionStage?.previous ?? this.project)
+      const cache = this.journey.regression
+      const stage = this.deps.productionStage
+      if (
+        this.cacheable &&
+        stage &&
+        cache &&
+        (await cache.matches(this.ws.root, stage.previous, this.deps.signal))
+      )
+        this.reusable = cache
+      else this.deps.log('建立基线：重复回放并核实状态')
       if (this.pairRandom) this.deps.log('画面对照 · 每条路线沿用相同的随机开局，不改变试玩版。')
       const label = this.stage === 1 ? 'round-0' : 'stage-' + this.stage
       let baseline = await this.observe(this.ws.root, label)
@@ -882,7 +1100,7 @@ export class Session {
           baseline = await this.observe(this.ws.root, label)
         }
       }
-      if (!baseline.errors.length)
+      if (!baseline.errors.length && !this.reusable)
         await this.repeat(this.ws.root, this.stage === 1 ? 'repeat' : label + '-repeat', baseline, baseline)
       const error = baseline.errors[0]
       this.rounds.push(round(0, baseline, 'baseline', error ?? this.baselineNote))
@@ -1002,6 +1220,22 @@ export class Session {
         log(prototype ? reason : (keep ? '保留：' : '撤回：') + reason)
         if (prototype) this.prototypes.add(id)
         else if (keep) {
+          this.acceptedProof = this.proofs.get(evidence)
+          this.journey.regression = undefined
+          const second = this.repeats.get(evidence.captures)
+          if (this.acceptedProof && second && this.cacheable && !this.deps.productionStage?.final) {
+            try {
+              this.journey.regression = await RegressionIndex.build(
+                this.ws.root,
+                this.retainedRecipe(),
+                evidence.captures,
+                second,
+                this.deps.signal,
+              )
+            } catch {
+              this.deps.log('未缓存回放依赖，下阶段将完整复测。')
+            }
+          }
           best = evidence
           this.best = n + i
         } else if (gate !== 'redirect' && !this.rejected.some((item) => item.key === id)) {
@@ -1029,6 +1263,7 @@ export class Session {
       }
       if (await this.redirect('第 ' + n + ' 轮复核', best)) stale = 0
       if (this.art.blocked) return this.checkpoint('partial', this.art.blocked)
+      if (this.evidenceGap && !this.acceptedProof) this.replanning ??= this.evidenceGap
       const complete = this.finished(best, '配置的检查项均已通过')
       if (complete) return complete
       if (stale >= this.project.patience) {

@@ -87,6 +87,11 @@ export class Controller {
     this.state.method = method
     this.commit()
   }
+  production(value: NonNullable<Workflow['production']>, board: NonNullable<Workflow['board']>) {
+    this.state.production = value
+    this.state.board = board
+    this.commit()
+  }
   contract(guards: NonNullable<Workflow['guards']>, unfinished?: Workflow['unfinished']) {
     this.state.guards = guards
     this.state.unfinished = unfinished

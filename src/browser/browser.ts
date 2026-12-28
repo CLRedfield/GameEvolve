@@ -391,7 +391,7 @@ export class Browser {
     try {
       context.setDefaultTimeout(5000)
       await seedReplay(context, view.seed)
-      const entry = await offline(context, root, view.path, result.errors)
+      const entry = await offline(context, root, view.path, result.errors, result)
       // tsx adds a module-scoped function-name helper. Keep the copy evaluated in the
       // page self-contained without exposing that helper to the site's own scripts.
       await context.addInitScript({
