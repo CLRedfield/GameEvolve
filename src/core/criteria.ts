@@ -32,6 +32,23 @@ const selected = (pattern: string, id: string) => pattern === '*' || pattern ===
 const applies = (t: Target, scenario: string, step: string) =>
   selected(t.scenario, scenario) && selected(t.step, step)
 
+// A creation proof usually stores its checks separately from the button
+// sequence. Count applicable checks per step, including wildcard targets.
+export function stateAndTextChecks(project: Project, scene: Project['scenarios'][number]) {
+  const targets =
+    project.production?.proofs
+      .flatMap((p) => p.criteria.targets)
+      .filter((t) => t.metric === 'state' || t.metric === 'text') ?? []
+  return scene.steps.reduce(
+    (count, s) =>
+      count +
+      Object.keys(s.expect).length +
+      Object.keys(s.text).length +
+      targets.filter((t) => applies(t, scene.id, s.id)).length,
+    0,
+  )
+}
+
 export function preservesScene(
   criteria: Criteria | undefined,
   scenario: string,

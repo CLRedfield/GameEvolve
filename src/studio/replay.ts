@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { Browser } from '../browser/browser.js'
+import { playSet } from './suite.js'
 import type { Capture, Channel, Frame, Scenario } from '../browser/contracts.js'
 import { fieldName, type TourResult } from './tours.js'
 
@@ -56,13 +56,9 @@ export async function verifyTour(
   channel: Channel,
   signal: AbortSignal,
 ) {
-  const browser = new Browser(channel, false, signal)
-  try {
-    // No screenshots or movies for drafts: each pass samples state directly in
-    // a new, isolated browser context. Promotion runs full evidence capture.
-    const repeat = () => browser.replay(site, view, temp, { next: async () => undefined, speculative: true })
-    return evaluateTour(view, await repeat(), await repeat())
-  } finally {
-    await browser.close()
-  }
+  return playSet(
+    { site, temp, channel, signal },
+    async (play) => evaluateTour(view, await play(view), await play(view)),
+    false,
+  )
 }

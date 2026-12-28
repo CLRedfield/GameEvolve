@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 const uuid = z.string().uuid()
 export const cardSchema = z.strictObject({
+  origin: z.string().trim().min(1).max(160).optional(),
   title: z.string().trim().min(1).max(100),
   detail: z.string().trim().max(1000),
   kind: z.enum(['task', 'issue', 'decision']),
@@ -61,6 +62,9 @@ export function reviseCard(
     throw Error('分支内容已改变，请重新打开工作台。')
   if (log.length >= 512) throw Error('这条分支的任务记录已满。')
   const { card, proof, reason } = action
+  if (old && old.card.origin !== card.origin) throw Error('不能更改记录来源。')
+  if (!old && card.origin && visible.some((e) => e.card.origin === card.origin))
+    throw Error('已有同源记录，请在任务与问题中处理。')
   if (card.state === 'verified' && !proof) throw Error('请关联一个复测通过的保存点。')
   if (proof && !path.some((v) => v.id === proof && v.status === 'passed' && v.checkpoint))
     throw Error('请选择本分支通过复测的版本。')

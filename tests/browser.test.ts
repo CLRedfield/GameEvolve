@@ -14,6 +14,7 @@ import { ArtDirector } from '../src/core/art.js'
 import { ProjectSchema } from '../src/core/contracts.js'
 import { Recorder } from '../src/studio/record.js'
 import { scenarioFor, tourSchema } from '../src/studio/tours.js'
+import { inspectGame } from '../src/studio/inspect.js'
 import { verifyTour } from '../src/studio/replay.js'
 
 const channel = process.env.GAMEEVOLVE_BROWSER as Channel | undefined
@@ -29,6 +30,62 @@ async function sandbox(t: TestContext) {
   })
   return { site, root }
 }
+
+test('项目体检双测并区分失败、漂移与覆盖：重开不会抹去结局，不存原始状态', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  await writeFile(
+    join(site, 'index.html'),
+    `<meta charset=utf-8><button id=start style="width:28px;height:28px">+</button>
+  <script>
+    let phase='playing', best=0
+    start.onclick=()=>{if(best++===0)phase='won';else phase='playing'}
+    const session=crypto.randomUUID()
+    window.read=()=>({status:phase,note:'private state'})
+    window.unique=()=>({session})
+  </script>`,
+  )
+  const play = {
+    id: '试玩',
+    state: 'read',
+    width: 480,
+    height: 300,
+    steps: [
+      { id: '开局' },
+      { id: '通关', click: '#start', expect: { status: 'won' } },
+      { id: '重开', click: '#start', expect: { status: 'playing' } },
+    ],
+  }
+  const project = ProjectSchema.parse({
+    name: '试玩',
+    goal: '练习',
+    style: { name: '朴素', brief: '清楚', rules: ['保留原色'] },
+    editable: [],
+    scenarios: [
+      play,
+      { ...play, id: '试玩：断言', steps: [{ id: '错', expect: { status: 'lost' } }] },
+      { ...play, id: '会话', state: 'unique', steps: [{ id: '读取' }] },
+      { ...play, id: '空白', state: null, steps: [{ id: '观察' }] },
+    ],
+  })
+  const r = await inspectGame(
+    { site, temp: root, channel: channel!, signal: new AbortController().signal },
+    project,
+    'd'.repeat(64),
+  )
+  assert.deepEqual(
+    r.routes.map((v) => v.passed),
+    [true, false, false, true],
+    JSON.stringify(r.findings),
+  )
+  assert.ok(r.routes[0].wins && !r.routes[0].losses)
+  assert.equal(r.routes[0].assertions, 2)
+  assert.ok(r.findings.some((f) => f.route === '试玩：断言' && f.step === '错' && f.severity === 'failure'))
+  assert.ok(r.findings.some((f) => f.route === '会话' && f.step === '读取' && f.severity === 'failure'))
+  assert.ok(r.findings.some((f) => f.route === '空白' && f.severity === 'gap'))
+  assert.ok(r.findings.some((f) => f.title.includes('重开') && f.severity === 'gap'))
+  assert.ok(r.findings.some((f) => f.route === '试玩' && f.severity === 'risk' && f.fact.includes('28.0')))
+  assert.ok(!JSON.stringify(r).includes('private state'))
+})
 
 test('演示只接受受限游戏输入，拒绝宽选择器、越界点和敏感字段', () => {
   const parse = (gesture: unknown, check?: unknown) =>

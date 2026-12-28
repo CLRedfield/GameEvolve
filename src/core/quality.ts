@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import type { Frame } from '../browser/contracts.js'
+import type { Capture, Frame } from '../browser/contracts.js'
 import type { Evidence, Project } from './contracts.js'
 import type { Criteria } from './criteria.js'
 import type { ProjectInfo } from '../adapters/project.js'
@@ -51,6 +51,10 @@ export function outcome(frame: Frame) {
   return { win, loss }
 }
 
+export function sustained(c: Capture) {
+  return c.timing_ms !== null && (c.timing_samples ?? 0) >= 60 && (c.timing_span_ms ?? 0) >= 1000
+}
+
 function point(e: Evidence): Point {
   const p: Point = {
     issues: e.issues.filter((i) => i.kind !== 'visual').length,
@@ -81,13 +85,7 @@ function point(e: Evidence): Point {
     if (loss && !win) p.losses++
   }
   // Short menu probes are valid evidence of clicks, not a sustained FPS sample.
-  if (
-    slowest > 0 &&
-    e.captures.every(
-      (c) => c.timing_ms !== null && (c.timing_samples ?? 0) >= 60 && (c.timing_span_ms ?? 0) >= 1000,
-    )
-  )
-    p.p95 = slowest
+  if (slowest > 0 && e.captures.every(sustained)) p.p95 = slowest
   const { judgments, preference } = e.visual
   if (judgments?.length && (preference === 'candidate' || preference === 'tie' || preference === 'best'))
     p.visual = preference

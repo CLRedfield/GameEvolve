@@ -8,6 +8,8 @@ import { playable } from '../routes.js'
 import { inside, plainPath, storage, type Layout } from '../storage/layout.js'
 import { resources } from '../storage/runtime.js'
 import { isVersion, withVersion } from '../storage/versions.js'
+import { inspectGame } from '../studio/inspect.js'
+import type { TestSite } from '../studio/suite.js'
 import { Recorder } from '../studio/record.js'
 import { verifyTour } from '../studio/replay.js'
 import { scenarioFor, tourSchema, type SavedTour } from '../studio/tours.js'
@@ -16,7 +18,7 @@ import type { Store } from './store.js'
 import { registerProjects } from './projects.js'
 
 type Source = { job: Job; paths: Layout; project: Project }
-export type Study = Source & { site: string; digest: string; signal: AbortSignal }
+export type Study = Source & TestSite & { digest: string }
 
 // A single lease covers restoration, offline play and cleanup. Studies and
 // normal tasks cannot race one another for a profile or a mutable checkout.
@@ -69,7 +71,14 @@ export class Workshop {
               async (site, digest) => {
                 if ((await identify(site)).engine !== 'web') throw Error('此操作仅支持 Web 保留版。')
                 signal.throwIfAborted()
-                return task({ ...source, site, digest, signal })
+                return task({
+                  ...source,
+                  site,
+                  digest,
+                  signal,
+                  temp: paths.temp,
+                  channel: job.task.browser ?? 'chrome',
+                })
               },
               signal,
             ),
@@ -97,6 +106,14 @@ export function registerWorkshop(
   win.once('closed', close)
   win.webContents.on('render-process-gone', close)
   expose('cancelStudy', async (id) => workshop.cancel(id))
+  expose('inspect', async (id) =>
+    workshop.run(id, async (run) => {
+      const result = await inspectGame(run, run.project, run.digest)
+      run.signal.throwIfAborted()
+      store.recordStudy(run.job, 'inspection', result)
+      return result
+    }),
+  )
   expose('tours', async (id) => {
     const { job, project } = await workshop.source(id)
     return {
@@ -177,15 +194,16 @@ export function registerWorkshop(
     if (others.length >= 24) throw Error('每个版本最多保存 24 条演示。')
     if (others.some((t) => t.tour.title === tour.title)) throw Error('该名称已经存在，请换个名字。')
     const entry: SavedTour = { id: key ?? randomUUID(), tour, updated: Date.now() }
-    store.updateTours(job, [entry, ...others])
+    store.recordStudy(job, 'tours', [entry, ...others])
     return entry
   })
   expose('deleteTour', async (id, key) => {
     const { job } = workshop.version(id)
     if (store.active) throw Error('请先结束任务。')
     saved(job, key)
-    store.updateTours(
+    store.recordStudy(
       job,
+      'tours',
       job.tours!.filter((t) => t.id !== key),
     )
   })
@@ -194,8 +212,9 @@ export function registerWorkshop(
     const scenario = scenarioFor(entry.tour, project.scenarios)
     const report = await verifyTour(site, paths.temp, scenario, job.task.browser ?? 'chrome', signal)
     signal.throwIfAborted()
-    store.updateTours(
+    store.recordStudy(
       job,
+      'tours',
       job.tours!.map((t) => (t === entry ? { ...t, digest, result: report.status } : t)),
     )
     return { report, scenario, digest, job, project }

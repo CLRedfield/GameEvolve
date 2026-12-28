@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
+import { stateAndTextChecks } from '../core/criteria.js'
 import { privateText } from '../adapters/project.js'
 import { checkoutDigest, loadIndex } from '../storage/versions.js'
 import { reviseProject } from '../studio/revision.js'
@@ -26,10 +27,7 @@ export function registerProjects(
       routes: project.scenarios.map((s) => ({
         name: s.id,
         steps: s.steps.length,
-        checks: s.steps.reduce(
-          (sum, x) => sum + Object.keys(x.expect).length + Object.keys(x.text).length,
-          0,
-        ),
+        checks: stateAndTextChecks(project, s),
       })),
     }
   })

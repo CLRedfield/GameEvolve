@@ -24,6 +24,7 @@ export type Context = {
   reuse: (text: string) => boolean
   close: () => void
   locked: boolean
+  item?: string
 }
 const empty: Card = { title: '', detail: '', priority: 'normal', state: 'open', kind: 'task' }
 export const jobLabel = (j: Job) =>
@@ -36,12 +37,13 @@ export const jobLabel = (j: Job) =>
   ' · ' +
   title(j).slice(0, 45)
 
-export function Cards({ thread, path, log, manage, show, reuse, close, locked }: Context) {
+export function Cards({ thread, path, log, manage, show, reuse, close, locked, item }: Context) {
   const list = latestCards(log)
   const [subset, filter] = useState('active')
-  const [selected, select] = useState<Entry>()
-  const [form, edit] = useState<Card>()
-  const [proof, link] = useState('')
+  const start = list.find((e) => e.id === item)
+  const [selected, select] = useState<Entry | undefined>(start)
+  const [form, edit] = useState<Card | undefined>(start?.card)
+  const [proof, link] = useState(start?.proof ?? '')
   const [reason, note] = useState('')
   const [busy, work] = useState(false)
   const [error, fail] = useState('')

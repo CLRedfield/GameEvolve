@@ -366,9 +366,12 @@ test('项目台账继承到分叉点，兄弟隔离；拒绝过期提交、未�
     card: { kind: 'issue', priority: 'high', title: '输入没有反馈', detail: '第一次按键', state: 'open' },
     reason: '',
   }
-  const first = current(store.manage(root.id, op))
+  const source = { ...op.card, origin: 'health:' + root.id + ':risk' }
+  const first = current(store.manage(root.id, { ...op, card: source }))
   const id = first.journal![0].id
   assert.throws(() => store.manage(root.id, op), /改变/)
+  assert.throws(() => store.manage(root.id, { ...op, revision: 1, card: source }), /同源/)
+  assert.throws(() => store.manage(root.id, { ...op, revision: 1, item: id }), /来源/)
   const fork = current(store.manage(root.id, { kind: 'fork', id: root.id }))
   assert.equal(fork.journal!.length, 1)
   const done: CardAction = {
@@ -377,7 +380,7 @@ test('项目台账继承到分叉点，兄弟隔离；拒绝过期提交、未�
     route: fork.id,
     item: id,
     reason: '对照点击后的画面',
-    card: { ...op.card, state: 'verified' },
+    card: { ...source, state: 'verified' },
   }
   assert.throws(() => store.manage(root.id, done), /关联/)
   assert.throws(() => store.manage(root.id, { ...done, proof: randomUUID() }), /本分支/)

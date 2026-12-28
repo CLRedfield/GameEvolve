@@ -15,6 +15,66 @@
   font-weight: 600;
   border-color: var(--accent);
 }
+.workshop > * {
+  min-width: 0;
+}
+.workshop .study-table {
+  overflow-x: auto;
+}
+.study-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.study-table td,
+.study-table th {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.study-table th:first-child,
+.study-table td:first-child {
+  white-space: normal;
+  max-width: 28ch;
+  overflow-wrap: anywhere;
+}
+.study-table thead {
+  color: var(--mid);
+  background: var(--soft);
+}
+.finding {
+  padding: 14px 0;
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.finding dl {
+  display: grid;
+  grid-template-columns: 5em minmax(0, 1fr);
+  gap: 6px;
+  margin: 0;
+  line-height: 1.55;
+}
+.finding dd {
+  margin: 0;
+}
+.finding dt {
+  color: var(--muted);
+}
+.finding .signal {
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.finding .risk {
+  color: var(--mid);
+}
+.finding .failure {
+  color: var(--bad);
+}
 .desk-heading strong {
   font-size: 17px;
   overflow-wrap: anywhere;
@@ -34,7 +94,7 @@
 }
 .desk-metrics {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--soft);
   border-radius: 10px;
 }

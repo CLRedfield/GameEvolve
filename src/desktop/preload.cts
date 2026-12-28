@@ -16,6 +16,7 @@ const api: Desktop = {
   brief: call('brief'),
   planChange: call('planChange'),
   applyChange: call('applyChange'),
+  inspect: call('inspect'),
   tours: call('tours'),
   recordTour: call('recordTour'),
   saveTour: call('saveTour'),

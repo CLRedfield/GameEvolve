@@ -13,7 +13,8 @@ import { join, resolve, dirname, isAbsolute, basename } from 'node:path'
 import { z } from 'zod'
 import { privateText } from '../adapters/project.js'
 import { annotation } from '../annotation.js'
-import { savedTourSchema, type SavedTour } from '../studio/tours.js'
+import { inspectionSchema } from '../studio/health.js'
+import { savedTourSchema } from '../studio/tours.js'
 import type { Scenario } from '../browser/contracts.js'
 import { revisionLabel, revisionRecord, type RevisionRecord } from '../studio/changes.js'
 import { usageSchema } from '../storage/meter.js'
@@ -57,9 +58,14 @@ import {
   type Revision,
 } from './inbox.js'
 
+const studies = {
+  tours: z.array(savedTourSchema).max(24),
+  inspection: inspectionSchema,
+}
 const savedJob = z.object({
   revision: revisionRecord.optional(),
-  tours: z.array(savedTourSchema).max(24).optional().catch(undefined),
+  tours: studies.tours.optional().catch(undefined),
+  inspection: studies.inspection.optional().catch(undefined),
   firstPlayableAt: z.number().positive().optional(),
   usage: usageSchema.optional().catch(undefined),
   delivery: deliverySchema.optional(),
@@ -540,13 +546,14 @@ export class Store {
       this.studying = false
     }
   }
-  updateTours(job: Job, tours: SavedTour[]) {
-    const prior = job.tours
-    job.tours = z.array(savedTourSchema).max(24).parse(tours)
+  recordStudy<K extends keyof typeof studies>(job: Job, key: K, value: NonNullable<Job[K]>) {
+    if (this.job(job.id) !== job) throw Error('保存点已经变化。')
+    const prior = job[key]
+    Object.assign(job, { [key]: studies[key].parse(value) })
     try {
       this.save()
     } catch (e) {
-      job.tours = prior
+      job[key] = prior
       throw e
     }
     this.notify(job)

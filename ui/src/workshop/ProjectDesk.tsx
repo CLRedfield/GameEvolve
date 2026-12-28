@@ -6,6 +6,8 @@ import { playable, routeName } from '../../../src/routes.js'
 import { api, Dialog, message, type Job } from '../common.js'
 import type { Manage, Thread } from '../threads.js'
 import { Cards, jobLabel } from './Cards.js'
+import { Health } from './Health.js'
+import { initialFindings } from '../../../src/studio/health.js'
 import './workshop.css'
 
 export type ProjectProps = {
@@ -19,7 +21,13 @@ export type ProjectProps = {
   close: () => void
   open: (panel: 'routes' | 'knowledge' | 'design' | 'compare') => void
 }
-const tabs = { overview: '项目概况', cards: '任务与问题', design: '制作与变更', versions: '版本与分支' }
+const tabs = {
+  overview: '项目概况',
+  cards: '任务与问题',
+  health: '项目体检',
+  design: '制作与变更',
+  versions: '版本与分支',
+}
 type Page = keyof typeof tabs
 function Revision({
   job,
@@ -152,6 +160,11 @@ function Revision({
 export function ProjectDesk(props: ProjectProps) {
   const { thread, path, locked, manage, show, reuse, close, open } = props
   const [page, tab] = useState<Page>('overview')
+  const [item, focusCard] = useState<string>()
+  function openCards(id?: string) {
+    focusCard(id)
+    tab('cards')
+  }
   const [brief, read] = useState<Brief>()
   const [error, fail] = useState('')
   const { book, route } = thread
@@ -159,7 +172,14 @@ export function ProjectDesk(props: ProjectProps) {
   const versions = path.filter((j) => playable(j) && !!j.checkpoint).reverse()
   const job = versions[0]
   const log = entriesThrough(route.journal, path)
+  const hints = job ? initialFindings(job, brief) : []
+  const context = job
+    ? { ...props, job, log, locked: locked || job !== selected, viewCards: openCards }
+    : undefined
   const cards = latestCards(log)
+  const prompt = (job?.inspection?.findings ?? hints).find(
+    (v) => !cards.some((c) => c.card.origin === 'health:' + job?.id + ':' + v.key),
+  )
   const unfinished = cards.filter((e) => e.card.state === 'open' || e.card.state === 'making')
   const production = brief?.production ?? selected.workflow?.production
   const design = production?.design
@@ -228,7 +248,7 @@ export function ProjectDesk(props: ProjectProps) {
         </div>
         <nav className="row desk-tabs" aria-label="工作台视图">
           {(Object.keys(tabs) as Page[]).map((p) => (
-            <button key={p} aria-pressed={p === page} onClick={() => tab(p)}>
+            <button key={p} aria-pressed={p === page} onClick={() => (p === 'cards' ? openCards() : tab(p))}>
               {tabs[p]}
             </button>
           ))}
@@ -242,7 +262,7 @@ export function ProjectDesk(props: ProjectProps) {
               {design && <p>{design.loop}</p>}
             </div>
             <div className="desk-metrics">
-              <button onClick={() => tab('cards')}>
+              <button onClick={() => openCards()}>
                 <strong>{unfinished.length}</strong>待处理
               </button>
               <button onClick={() => tab('design')}>
@@ -253,10 +273,23 @@ export function ProjectDesk(props: ProjectProps) {
                 </strong>
                 {production ? '已验收阶段' : '回归路线'}
               </button>
+              <button onClick={() => tab('health')} disabled={!job}>
+                <strong>{job?.inspection?.total ?? (hints.length || '—')}</strong>
+                {job?.inspection ? '体检发现' : '体检线索'}
+              </button>
               <button onClick={() => tab('versions')}>
                 <strong>{versions.length}</strong>保留版本
               </button>
             </div>
+            {prompt && (
+              <button className="desk-line" onClick={() => tab('health')}>
+                <strong>
+                  {job?.inspection ? '体检发现' : '体检线索'} · {prompt.title}
+                </strong>
+                <span className="spacer" />
+                <ArrowRight />
+              </button>
+            )}
             {job?.revision && (
               <div className="study-message">
                 <strong>新要求仍需实现和核实</strong>
@@ -275,7 +308,7 @@ export function ProjectDesk(props: ProjectProps) {
               </div>
             )}
             {unfinished.slice(0, 3).map((e) => (
-              <button key={e.id} className="desk-line" onClick={() => tab('cards')}>
+              <button key={e.id} className="desk-line" onClick={() => openCards(e.id)}>
                 <strong>{e.card.title}</strong>
                 <span className="spacer" />
                 <ArrowRight />
@@ -295,7 +328,15 @@ export function ProjectDesk(props: ProjectProps) {
             {job ? version(job) : <small>还没有实测保存点。可以先在任务与问题中整理目标。</small>}
           </>
         )}
-        {page === 'cards' && <Cards {...{ thread, path, log, manage, show, reuse, close, locked }} />}
+        {page === 'cards' && (
+          <Cards key={item} {...{ thread, path, log, manage, show, reuse, close, locked, item }} />
+        )}
+        {page === 'health' &&
+          (context ? (
+            <Health key={context.job.id} context={context} initial={hints} />
+          ) : (
+            <small>需要一个已归档的 Web 保留版。</small>
+          ))}
         {page === 'design' && (
           <>
             {design && (

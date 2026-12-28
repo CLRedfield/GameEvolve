@@ -30,6 +30,7 @@ export type Provider = import('../model-controls.js').LoginProvider
 export type Theme = 'light' | 'dark' | 'system'
 export type Job = {
   revision?: import('../studio/changes.js').RevisionRecord
+  inspection?: import('../studio/health.js').Inspection
   tours?: import('../studio/tours.js').SavedTour[]
   firstPlayableAt?: number
   usage?: import('../storage/meter.js').UsageSummary
@@ -106,6 +107,7 @@ export interface Desktop {
     change: import('../studio/changes.js').Revision,
   ): Promise<import('../studio/changes.js').RevisionRecord>
   applyChange(id: string, change: import('../studio/changes.js').RevisionRecord): Promise<Job | null>
+  inspect(id: string): Promise<import('../studio/health.js').Inspection>
   tours(id: string): Promise<import('../studio/tours.js').TourData>
   recordTour(
     id: string,

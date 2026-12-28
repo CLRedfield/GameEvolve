@@ -4,6 +4,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { mkdir, writeFile, readFile, readdir, realpath, rm } from 'node:fs/promises'
+import { stateAndTextChecks } from '../src/core/criteria.js'
 import { reviseProject } from '../src/studio/revision.js'
 import { RegressionIndex } from '../src/core/regression.js'
 import { resourceReads, servedPath } from '../src/browser/site.js'
@@ -314,6 +315,10 @@ test(
     assert.deepEqual(b.audit.at(-1), ['light', 'retry'])
     assert.equal((await read(next)).production?.proofs.length, 2)
     const project = await read(next)
+    assert.deepEqual(
+      project.scenarios.map((s) => stateAndTextChecks(project, s)),
+      [0, 1, 2],
+    )
     assert.deepEqual(restoreProduction(project.production!, project).board.done, ['a', 'b'])
     const source = randomUUID()
     const revision = {
@@ -329,6 +334,10 @@ test(
     assert.deepEqual(restoreProduction(second.project.production!, second.project).board.done, ['a'])
     assert.notEqual(edited.record.fingerprint, second.record.fingerprint)
     assert.deepEqual(edited.project.scenarios, project.scenarios)
+    assert.deepEqual(
+      edited.project.scenarios.map((s) => stateAndTextChecks(edited.project, s)),
+      [0, 0, 0],
+    )
     assert.equal(project.production!.proofs.length, 2)
     assert.equal(project.production!.design.items[0].acceptance, '点击后灯亮')
     assert.throws(() => reviseProject(source, project, { ...revision, item: 'forgotten' }), /未找到/)
