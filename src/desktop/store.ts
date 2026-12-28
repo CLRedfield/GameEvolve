@@ -13,6 +13,7 @@ import { join, resolve, dirname, isAbsolute, basename } from 'node:path'
 import { z } from 'zod'
 import { privateText } from '../adapters/project.js'
 import { annotation } from '../annotation.js'
+import { replacementSchema, type ArtworkInput } from '../studio/assets.js'
 import { experimentSchema } from '../studio/balance.js'
 import { inspectionSchema } from '../studio/health.js'
 import { savedTourSchema } from '../studio/tours.js'
@@ -65,6 +66,8 @@ const studies = {
   inspection: inspectionSchema,
 }
 const savedJob = z.object({
+  replacement: replacementSchema.optional(),
+  exportOnly: z.boolean().optional(),
   revision: revisionRecord.optional(),
   tours: studies.tours.optional().catch(undefined),
   experiments: studies.experiments.optional().catch(undefined),
@@ -126,7 +129,11 @@ export const savedState = z.object({
 })
 
 type LaunchOptions = {
-  addition?: { digest: string } & ({ scenario: Scenario } | { revision: RevisionRecord })
+  addition?: { digest: string } & (
+    | { scenario: Scenario }
+    | { revision: RevisionRecord }
+    | { artwork: ArtworkInput }
+  )
   images?: string[]
   parent?: string
   queue?: ReturnType<typeof followup>
@@ -572,7 +579,11 @@ export class Store {
           rounds: 0,
           browser: source.task.browser,
           feedback:
-            'scenario' in addition ? '加入回归 · ' + addition.scenario.id : revisionLabel(addition.revision),
+            'scenario' in addition
+              ? '加入回归 · ' + addition.scenario.id
+              : 'revision' in addition
+                ? revisionLabel(addition.revision)
+                : '局部换图 · ' + addition.artwork.stamp.path,
         },
         this.data.prefs,
       ),
@@ -605,7 +616,10 @@ export class Store {
     const outputBase = storage?.runs ?? (queue ? source?.outputBase : this.data.outputBase)
     const policy = policies.parse(this.data.prefs)
     const demo = this.bundled(task.site)
+    const artworkInput = addition && 'artwork' in addition ? addition.artwork : undefined
+    const exportOnly = !!artworkInput || source?.exportOnly || replace?.exportOnly
     if (
+      exportOnly ||
       addition ||
       task.create ||
       demo ||
@@ -621,6 +635,8 @@ export class Store {
         replace?.originalSite || replace?.task.site || source?.originalSite || source?.task.site || task.site,
       status: 'running',
       writeMode: policy.writeMode,
+      replacement: artworkInput?.stamp,
+      exportOnly,
       revision: addition && 'revision' in addition ? addition.revision : undefined,
       resumed: !!resume || undefined,
       forkRound,
@@ -767,10 +783,13 @@ export class Store {
       suggest: track((lesson) => {
         job.lesson = lesson
       }),
-      freezeSite: !jobs.some(
-        (j) =>
-          join(j.output, 'play') === task.site || (j.frozen?.site && join(j.output, 'input') === task.site),
-      ),
+      artworkInput,
+      freezeSite:
+        !!artworkInput ||
+        !jobs.some(
+          (j) =>
+            join(j.output, 'play') === task.site || (j.frozen?.site && join(j.output, 'input') === task.site),
+        ),
       regression: addition && 'scenario' in addition ? addition.scenario : undefined,
       revision: job.revision,
       expectedInput: addition?.digest ?? input?.frozen?.digest,
@@ -926,7 +945,14 @@ export class Store {
     signal: AbortSignal,
   ) {
     const original = job.originalSite!
-    if (job.task.create || job.forkRound || this.bundled(original) || inside(storage!.root, original)) return
+    if (
+      job.exportOnly ||
+      job.task.create ||
+      job.forkRound ||
+      this.bundled(original) ||
+      inside(storage!.root, original)
+    )
+      return
     const source = this.data.jobs.find(
       (old) => old.originalSite === original && join(old.output, 'play') === job.task.site,
     )
@@ -1003,6 +1029,7 @@ export class Store {
   async manualPlan(id: string, undo: boolean) {
     const job = this.job(id)
     if (this.bundled(job.originalSite ?? '')) throw Error('内置示例请先导出副本，不能改动安装目录。')
+    if (job.exportOnly) throw Error('资源替换分支只支持导出副本，不能覆盖原工程。')
     if (job.task.create) throw Error('创造模式请导出工程副本，不覆盖原工程。')
     if (
       this.active ||
@@ -1049,6 +1076,7 @@ export class Store {
       !storage ||
       !job.originalSite ||
       !job.delivery ||
+      job.exportOnly ||
       !job.checkpoint ||
       (job.writeMode === 'isolate' && !confirmed) ||
       (!undo && job.status !== 'passed')

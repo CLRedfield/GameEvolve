@@ -4,7 +4,13 @@ import type { Project } from '../core/contracts.js'
 import { evaluate, verifyRepeat } from '../core/review.js'
 import { retainedCriteria } from '../agent/production.js'
 
-export type TestSite = { site: string; temp: string; signal: AbortSignal; channel: Channel }
+export type TestSite = {
+  site: string
+  temp: string
+  signal: AbortSignal
+  channel: Channel
+  observe?: ReplayOptions['observe']
+}
 export async function playSet<T>(
   settings: TestSite,
   use: (
@@ -15,10 +21,15 @@ export async function playSet<T>(
   const { site, temp, signal, channel } = settings
   const browser = new Browser(channel, false, signal, track)
   try {
-    // Draw no screenshots or video for local diagnostics. A new context
-    // still resets seeds, storage and clock measurements for every run.
+    // No recordings written to disk. Only explicit observers can request
+    // a frame in memory. Each run gets a fresh browser context.
     return await use((scene, until) =>
-      browser.replay(site, scene, temp, { next: async () => undefined, speculative: true, until }),
+      browser.replay(site, scene, temp, {
+        next: async () => undefined,
+        speculative: true,
+        until,
+        observe: settings.observe,
+      }),
     )
   } finally {
     await browser.close()

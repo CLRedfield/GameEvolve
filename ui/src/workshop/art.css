@@ -1,0 +1,112 @@
+.workshop .art-modes {
+  justify-self: start;
+  gap: 2px;
+  padding: 3px;
+  background: var(--soft);
+  border-radius: 10px;
+}
+.art-modes button {
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--mid);
+}
+.art-modes button[aria-pressed='true'] {
+  color: var(--ink);
+  font-weight: 600;
+  background: var(--paper);
+  box-shadow: 0 1px 4px #0002;
+}
+@media (min-width: 721px) {
+  .art-nav {
+    position: sticky;
+    top: 60px;
+  }
+}
+.art-zoom .art-figure img {
+  max-height: 65vh;
+}
+.art-body {
+  display: grid;
+  grid-template-columns: minmax(165px, 24%) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.art-body .card-edit {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.art-list {
+  display: grid;
+  gap: 2px;
+  max-height: min(410px, 50vh);
+  overflow-y: auto;
+}
+.art-list button {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  padding: 10px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.art-list button[aria-pressed='true'] {
+  background: var(--hi);
+  box-shadow: inset 3px 0 var(--accent);
+}
+.art-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.art-figure {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  align-content: start;
+}
+.art-single .art-figure {
+  max-width: 500px;
+}
+.art-figure img {
+  width: 100%;
+  max-height: 310px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: var(--soft);
+}
+.art-figure figcaption {
+  color: var(--mid);
+  font-size: 12px;
+}
+.art-inks {
+  display: flex;
+  gap: 4px 9px;
+  flex-wrap: wrap;
+}
+.art-inks span {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 11px;
+  color: var(--mid);
+}
+.art-inks i {
+  height: 14px;
+  width: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+.workshop .art-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+@media (max-width: 720px) {
+  .art-body {
+    grid-template-columns: 1fr;
+  }
+  .art-list {
+    max-height: 125px;
+  }
+}

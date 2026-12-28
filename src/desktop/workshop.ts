@@ -8,6 +8,7 @@ import { playable } from '../routes.js'
 import { inside, plainPath, storage, type Layout } from '../storage/layout.js'
 import { resources } from '../storage/runtime.js'
 import { isVersion, withVersion } from '../storage/versions.js'
+import { registerArtStudio } from './art-studio.js'
 import { registerLab } from './lab.js'
 import { inspectGame } from '../studio/inspect.js'
 import type { TestSite } from '../studio/suite.js'
@@ -100,6 +101,7 @@ export function registerWorkshop(
   const workshop = new Workshop(store)
   registerProjects(win, workshop, expose, confirmUnity)
   registerLab(win, workshop, expose)
+  registerArtStudio(win, workshop, expose)
   let capture: { id: string; recorder: Recorder; finished: Promise<void>; error?: string } | undefined
   const close = () => {
     workshop.cancel()

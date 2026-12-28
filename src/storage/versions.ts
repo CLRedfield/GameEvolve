@@ -161,7 +161,7 @@ export async function materializeVersion(path: string, signal?: AbortSignal, pat
 }
 
 // Ad-hoc studies start from sealed objects, never from a user's possibly
-// modified preview. The caller receives only a disposable, read-only copy.
+// modified preview. Changes inside the disposable copy stay local to that study.
 export async function withVersion<T>(
   paths: Layout,
   output: string,

@@ -659,6 +659,7 @@ export class Browser {
             result.frames.push(
               await frame(page, step, scenario.state, path, start, result.errors, this.trackInteractions),
             )
+            if (options?.observe) await options.observe(result, () => page.screenshot())
             options?.captured?.(scenario.id, step.id)
             if (options?.speculative && options.until?.(result.frames.at(-1)!)) break
             if (options?.next && index + 1 === steps.length && !result.errors.length) {

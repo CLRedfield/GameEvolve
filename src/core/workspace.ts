@@ -313,8 +313,14 @@ export class Workspace {
     return new Workspace(source, output, info, catalog, autonomous, files, names, visualScope, signal, seed)
   }
 
-  async snapshot() {
+  async snapshot(asset?: import('../studio/assets.js').ArtworkInput) {
     await cloneTree(this.source, this.root, this.originals, this.seed, this.signal)
+    if (asset) {
+      if (this.info.engine !== 'web' || !this.originals.includes(asset.stamp.path))
+        throw Error('原版本没有对应图片。')
+      const { installAsset } = await import('../studio/artwork.js')
+      await installAsset(this.root, asset)
+    }
     await this.hashInput(this.root)
   }
 

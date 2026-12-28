@@ -887,6 +887,7 @@ export function Run({ onExport, job, show, reuse, created, blocked, viewing, con
   const style = data?.style
   const unity = data?.engine === 'unity'
   const adopt =
+    !job.exportOnly &&
     !job.task.create &&
     !data?.detached &&
     !live &&
@@ -1005,6 +1006,20 @@ export function Run({ onExport, job, show, reuse, created, blocked, viewing, con
             </button>
           </div>
         )}
+      {job.exportOnly && (
+        <div className="study-message">
+          {job.replacement && (
+            <>
+              <strong>局部换图 · {job.replacement.path}</strong>
+              <p>{job.replacement.note}</p>
+              <button className="flat" onClick={() => show(job.replacement!.source)}>
+                查看换图前的版本
+              </button>
+            </>
+          )}
+          <small>此分支仅导出副本，不写回原工程。</small>
+        </div>
+      )}
       {job.revision && (
         <p className="study-message">
           {job.checkpoint

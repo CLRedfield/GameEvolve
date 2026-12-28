@@ -280,6 +280,7 @@ export interface DesignDraft {
 }
 
 export interface RunHooks {
+  artworkInput?: import('../studio/assets.js').ArtworkInput
   revision?: import('../studio/changes.js').RevisionRecord
   /** Host-verified extra route. Inherited by the frozen seed and all subsequent normal replays. */
   regression?: import('../browser/contracts.js').Scenario

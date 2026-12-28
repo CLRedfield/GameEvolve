@@ -30,6 +30,8 @@ export type Provider = import('../model-controls.js').LoginProvider
 export type Theme = 'light' | 'dark' | 'system'
 export type Job = {
   revision?: import('../studio/changes.js').RevisionRecord
+  replacement?: import('../studio/assets.js').Replacement
+  exportOnly?: boolean
   experiments?: import('../studio/balance.js').Experiment[]
   inspection?: import('../studio/health.js').Inspection
   tours?: import('../studio/tours.js').SavedTour[]
@@ -106,6 +108,13 @@ export interface Desktop {
     change: import('../studio/changes.js').Revision,
   ): Promise<import('../studio/changes.js').RevisionRecord>
   applyChange(id: string, change: import('../studio/changes.js').RevisionRecord): Promise<Job | null>
+  assets(id: string): Promise<import('../studio/assets.js').Catalog>
+  traceAssets(id: string): Promise<import('../studio/assets.js').Trace>
+  assetPreview(id: string, name: string): Promise<import('../studio/assets.js').ImageSample>
+  chooseArtwork(id: string, name: string): Promise<import('../studio/assets.js').Candidate | null>
+  reviewArtwork(id: string, token: string): Promise<import('../studio/assets.js').ArtReview>
+  keepArtwork(id: string, token: string, note: string): Promise<Job | null>
+  discardArtwork(id: string, token: string): Promise<void>
   labOptions(id: string): Promise<import('../studio/balance.js').LabOptions>
   experiment(
     id: string,

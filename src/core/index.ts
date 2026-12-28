@@ -109,7 +109,21 @@ export async function execute(options: Options, deps: Dependencies): Promise<Sta
   const video = opts.mode !== 'init' && (opts.video ?? true)
   let recipe = await settings(opts)
   // A local branch label is not player feedback or a new style instruction.
-  if (deps.revision || deps.regression) opts.feedback = undefined
+  if (
+    deps.artworkInput &&
+    (!recipe ||
+      opts.mode !== 'local' ||
+      deps.revision ||
+      deps.regression ||
+      !deps.expectedInput ||
+      !deps.freezeSite)
+  )
+    throw Error('换图只能作为已核对的本地分支输入。')
+  if (deps.artworkInput && recipe) {
+    const { recipeId } = await import('../studio/artwork.js')
+    if (deps.artworkInput.recipe !== recipeId(recipe)) throw Error('试验配置已改变，请重新核对换图。')
+  }
+  if (deps.revision || deps.regression || deps.artworkInput) opts.feedback = undefined
   if (deps.revision) {
     if (!recipe || opts.mode !== 'local' || deps.regression) throw Error('需求变更只能从独立的本地分支开始。')
     const { reviseProject } = await import('../studio/revision.js')
@@ -183,7 +197,7 @@ export async function execute(options: Options, deps: Dependencies): Promise<Sta
   try {
     if (opts.mode !== 'init') {
       deps.log('建立隔离快照，原始站点保持只读')
-      await ws.snapshot()
+      await ws.snapshot(deps.artworkInput)
     }
     if (deps.frozen) {
       const frozen = await ws.freeze(!!deps.freezeSite, opts.config, seed)

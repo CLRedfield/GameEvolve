@@ -207,6 +207,8 @@ export type ReplayOptions = {
   captured?: (scene: string, step: string) => void
   // Only for speculative trials. A partial capture cannot pass formal review.
   until?: (frame: Frame) => boolean
+  // Optional in-memory evidence for local comparisons, never an external page handle.
+  observe?: (current: Capture, shot: () => Promise<Buffer>) => Promise<void>
   next?: (capture: Capture) => Promise<Step | undefined>
 }
 export type Discovery = z.infer<typeof DiscoverySchema>

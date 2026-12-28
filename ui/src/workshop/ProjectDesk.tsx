@@ -7,6 +7,7 @@ import { api, Dialog, message, type Job } from '../common.js'
 import type { Manage, Thread } from '../threads.js'
 import { Cards, jobLabel } from './Cards.js'
 import { useDeskHead } from './useStudy.js'
+import { Assets } from './Assets.js'
 import { Lab } from './Lab.js'
 import { Health } from './Health.js'
 import { initialFindings } from '../../../src/studio/health.js'
@@ -28,6 +29,7 @@ const tabs = {
   cards: '任务与问题',
   health: '项目体检',
   lab: '平衡实验',
+  assets: '资源工作室',
   design: '制作与变更',
   versions: '版本与分支',
 }
@@ -344,6 +346,12 @@ export function ProjectDesk(props: ProjectProps) {
         {page === 'lab' &&
           (context ? (
             <Lab key={context.job.id} context={context} />
+          ) : (
+            <small>需要一个已归档的 Web 保留版。</small>
+          ))}
+        {page === 'assets' &&
+          (context ? (
+            <Assets key={context.job.id} context={context} created={props.created} />
           ) : (
             <small>需要一个已归档的 Web 保留版。</small>
           ))}

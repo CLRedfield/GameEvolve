@@ -1151,7 +1151,10 @@ export class Session {
     signal?.throwIfAborted()
     await this.redirect('基线复核', best)
     if (this.art.blocked) return this.checkpoint('partial', this.art.blocked)
-    const initial = this.finished(best, '原版通过本轮检查，未修改文件')
+    const initial = this.finished(
+      best,
+      this.deps.artworkInput ? '换图副本通过本轮检查，原工程未改动' : '原版通过本轮检查，未修改文件',
+    )
     if (initial) return initial
     if (!this.project.max_rounds)
       return this.checkpoint('partial', '发现 ' + best.issues.length + ' 项待解决问题')

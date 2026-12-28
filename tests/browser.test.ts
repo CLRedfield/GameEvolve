@@ -16,6 +16,10 @@ import { Recorder } from '../src/studio/record.js'
 import { scenarioFor, tourSchema } from '../src/studio/tours.js'
 import { prepareTrial, runExperiment } from '../src/studio/trials.js'
 import { labPlan, summary, conclusion, experimentSchema } from '../src/studio/balance.js'
+import { dimensions } from '../src/studio/raster.js'
+import { pixelDifference } from '../src/studio/compare-art.js'
+import { contentId, installAsset } from '../src/studio/artwork.js'
+import { catalog, traceAssets } from '../src/studio/catalog.js'
 import { inspectGame } from '../src/studio/inspect.js'
 import { verifyTour } from '../src/studio/replay.js'
 
@@ -32,6 +36,60 @@ async function sandbox(t: TestContext) {
   })
   return { site, root }
 }
+
+test('资源索引解析相对路径；两遍实机加载与字面引用分开，拒绝越权或不匹配的替换', browserOnly, async (t) => {
+  const { site, root } = await sandbox(t)
+  const content = await readFile(join('resources', 'example', 'game', 'coast.png'))
+  const id = contentId(content)
+  const css = '/* literal */\nbody{background-image:url("../图/海%20岸.png?ver=2#hero")}'
+  const html =
+    '<meta charset=utf-8><link href="css/app.css" rel="stylesheet"><script>const other = "./unused.png"</script>'
+  await mkdir(join(site, 'css'))
+  await mkdir(join(site, '图'))
+  const files: [string, Buffer][] = [
+    ['index.html', Buffer.from(html)],
+    ['css/app.css', Buffer.from(css)],
+    ['图/海 岸.png', content],
+    ['unused.png', content],
+  ]
+  for (const [path, data] of files) await writeFile(join(site, path), data)
+  const project = ProjectSchema.parse({
+    name: '海岸',
+    goal: '加载',
+    editable: [],
+    style: { name: '雾岬', brief: '蓝色', rules: ['保留背景'] },
+    scenarios: [{ id: '初始画面', width: 390, height: 750, steps: [{ id: '观察' }] }],
+  })
+  const signal = new AbortController().signal
+  const c = await catalog(site, new Map(files.map(([k, v]) => [k, contentId(v)])), project.style, signal)
+  assert.equal(c.count, 2)
+  assert.deepEqual(c.assets[0].refs, [{ file: 'css/app.css', line: 2 }])
+  assert.equal(c.assets[1].references, 1)
+  const trace = await traceAssets(
+    { site, temp: root, signal, channel: channel! },
+    c.digest,
+    project,
+    new Set(c.assets.map((a) => a.name)),
+  )
+  assert.deepEqual(trace.routes[0].reads, ['图/海 岸.png'])
+  assert.ok(trace.routes[0].stable)
+  const replacement = { stamp: { path: 'unused.png', before: '1'.repeat(64), after: id }, data: content }
+  await assert.rejects(installAsset(site, replacement), /原图已变化/)
+  for (const path of ['../unused.png', 'index.html', 'ge-art-' + id + '.webp']) {
+    await assert.rejects(
+      installAsset(site, { ...replacement, stamp: { ...replacement.stamp, path } }),
+      /替换图校验失败/,
+    )
+  }
+  assert.equal(contentId(await readFile(join(site, 'unused.png'))), id)
+  assert.equal(dimensions('test.png', content).kind, 'png')
+  assert.throws(() => dimensions('test.jpg', content), /图片内容与格式不符/)
+  const a = { image: '', pixels: Buffer.from([0, 0, 0, 255, 100, 100, 100, 255]) }
+  const b = { image: '', pixels: Buffer.from([0, 0, 0, 255, 200, 100, 100, 255]) }
+  assert.equal(pixelDifference(a, b), 50)
+  assert.equal(pixelDifference(a, b, new Uint8Array([1, 0])), 0)
+  assert.equal(pixelDifference(a, b, new Uint8Array([0, 1])), 100)
+})
 
 test('策略对照：同种子配对，探索与留出分开；失败和漂移不得变成有效胜率', browserOnly, async (t) => {
   const { site, root } = await sandbox(t)

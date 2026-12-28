@@ -81,7 +81,7 @@ export function advance(existing: Book | undefined, job: Job, replace = false, j
   if (replace) {
     route.undo.push(route.tip)
     route.tip = job.id
-  } else if (job.forkRound || job.revision || route.tip !== job.parent) {
+  } else if (job.forkRound || job.revision || job.replacement || route.tip !== job.parent) {
     const lineage =
       jobs && job.parent && route.journal?.length
         ? chain(new Map(jobs.map((j) => [j.id, j])), job.parent)
