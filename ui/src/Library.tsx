@@ -328,7 +328,8 @@ export function Toolbar({
   write,
   selected,
   show,
-  local,
+  models,
+  prefs,
 }: {
   thread: Thread
   manage: Manage
@@ -338,7 +339,8 @@ export function Toolbar({
   created: (job: Job) => void
   reuse: (text: string) => boolean
   show: (id: string) => void
-  local: boolean
+  models: import('./common.js').Model[]
+  prefs: import('../../src/desktop/preferences.js').Preferences
 }) {
   const [panel, open] = useState<'routes' | 'design' | 'compare' | 'knowledge' | 'desk'>()
   const { book, route, turns } = thread
@@ -367,7 +369,7 @@ export function Toolbar({
             onClick={() => open('desk')}
           >
             <BookOpen />
-            <span>项目工作台</span>
+            <span>项目工作台{selected.producer ? ' · 制作人' : ''}</span>
           </button>
           <button className="flat" onClick={() => open('design')}>
             <Palette />
@@ -394,6 +396,8 @@ export function Toolbar({
       {panel === 'desk' && (
         <ProjectDesk
           {...props}
+          prefs={prefs}
+          models={models}
           path={paths}
           locked={active(thread.latest) || selected !== thread.latest}
           show={show}
@@ -410,7 +414,7 @@ export function Toolbar({
           turns={paths}
           draft={draft}
           write={write}
-          locked={local || active(thread.latest) || selected !== thread.latest}
+          locked={prefs.localOnly || active(thread.latest) || selected !== thread.latest}
           close={close}
         />
       )}

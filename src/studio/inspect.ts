@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Frame } from '../browser/contracts.js'
-import { stateAndTextChecks } from '../core/criteria.js'
+import { stateAndTextChecks, type Criteria } from '../core/criteria.js'
 import { privateText } from '../adapters/project.js'
 import type { Evidence, Project } from '../core/contracts.js'
 import { outcome, sustained } from '../core/quality.js'
@@ -103,6 +103,7 @@ function checkRoute(
   second: Evidence,
   seen: Set<string>,
   add: Emit,
+  contract?: Criteria,
 ) {
   const scene = project.scenarios[index]
   const route = scene.id
@@ -161,7 +162,7 @@ function checkRoute(
       suggestion: '固定开局种子，在动作结束后采样，连续复测确认。',
     })
   }
-  const assertions = stateAndTextChecks(project, scene)
+  const assertions = stateAndTextChecks(project, scene, contract)
   if (!assertions)
     add('assert', {
       severity: 'gap',
@@ -191,7 +192,13 @@ function checkRoute(
   }
 }
 
-export function diagnose(project: Project, digest: string, first: Evidence, second: Evidence) {
+export function diagnose(
+  project: Project,
+  digest: string,
+  first: Evidence,
+  second: Evidence,
+  contract?: Criteria,
+) {
   const found = new Map<string, Finding>()
   function add(code: string, value: Omit<Finding, 'key'>) {
     const key = createHash('sha256')
@@ -212,7 +219,9 @@ export function diagnose(project: Project, digest: string, first: Evidence, seco
   const seen = new Set<string>()
 
   if (project.scenarios.some((s) => !s.seed)) boundaries.push('未配置种子的路线沿用游戏自身的随机开局。')
-  const checks = project.scenarios.map((_, index) => checkRoute(project, index, first, second, seen, add))
+  const checks = project.scenarios.map((_, index) =>
+    checkRoute(project, index, first, second, seen, add, contract),
+  )
   const won = checks.some((r) => r.wins),
     lost = checks.some((r) => r.losses),
     playedAgain = checks.some((r) => r.playedAgain)
@@ -268,6 +277,6 @@ export function diagnose(project: Project, digest: string, first: Evidence, seco
 }
 
 export async function inspectGame(site: TestSite, project: Project, digest: string) {
-  const { first, second } = await doubleCheck(site, project)
-  return diagnose(project, digest, first, second)
+  const { first, second, criteria } = await doubleCheck(site, project)
+  return diagnose(project, digest, first, second, criteria)
 }

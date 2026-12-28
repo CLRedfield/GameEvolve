@@ -7,6 +7,7 @@ import { api, Dialog, message, type Job } from '../common.js'
 import type { Manage, Thread } from '../threads.js'
 import { Cards, jobLabel } from './Cards.js'
 import { useDeskHead } from './useStudy.js'
+import { ProducerPanel } from './ProducerPanel.js'
 import { Assets } from './Assets.js'
 import { Lab } from './Lab.js'
 import { Health } from './Health.js'
@@ -14,6 +15,8 @@ import { initialFindings } from '../../../src/studio/health.js'
 import './workshop.css'
 
 export type ProjectProps = {
+  prefs: import('../../../src/desktop/preferences.js').Preferences
+  models: import('../common.js').Model[]
   thread: Thread
   path: Job[]
   manage: Manage
@@ -26,6 +29,7 @@ export type ProjectProps = {
 }
 const tabs = {
   overview: '项目概况',
+  producer: '制作人',
   cards: '任务与问题',
   health: '项目体检',
   lab: '平衡实验',
@@ -164,7 +168,7 @@ function Revision({
 }
 export function ProjectDesk(props: ProjectProps) {
   const { thread, path, locked, manage, show, reuse, close, open } = props
-  const [page, tab] = useState<Page>('overview')
+  const [page, tab] = useState<Page>(path.at(-1)?.producer ? 'producer' : 'overview')
   const top = useDeskHead(page)
   const [item, focusCard] = useState<string>()
   function openCards(id?: string) {
@@ -259,7 +263,19 @@ export function ProjectDesk(props: ProjectProps) {
             </button>
           ))}
         </nav>
-        {locked && <small>只读视图 · 已展示到所选版本。要记录新进展，请切回当前分支末尾。</small>}
+        {locked && page !== 'producer' && (
+          <small>只读视图 · 已展示到所选版本。要记录新进展，请切回当前分支末尾。</small>
+        )}
+        {page === 'producer' && (
+          <ProducerPanel
+            health={() => tab('health')}
+            key={selected.id}
+            {...props}
+            selected={selected}
+            brief={brief}
+            tasks={unfinished}
+          />
+        )}
         {page === 'overview' && (
           <>
             <div className="desk-intro">

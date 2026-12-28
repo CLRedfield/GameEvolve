@@ -125,7 +125,7 @@ export function Guidance({
   const [options, toggle] = useState(false)
   const live = active(job)
   const maxLength = live ? steeringLimit : requestLimit
-  const accepts = live && job.task.mode === 'pi' && !job.task.chat && !job.forkRound
+  const accepts = live && job.task.mode === 'pi' && !job.task.chat && !job.forkRound && !job.producer
   const running = job.status === 'running'
   const create = !prefs.localOnly && (draft.create ?? creating(job))
   const detached = !job.task.site && !job.task.create && !create
@@ -210,6 +210,10 @@ export function Guidance({
   const placeholder = () => {
     if (detached && prefs.localOnly) return '当前仅本地运行。请选择项目，或在设置中启用在线模型。'
     if (blocked) return '当前不能发送，可以先写草稿…'
+    if (job.producer)
+      return live
+        ? '计划运行中 · 不会排队发送，请在制作人中管理阶段…'
+        : '普通消息将开新分支，制作计划在「项目工作台 → 制作人」中继续…'
     if (live && finishing)
       return queued ? '正在总结，发出的消息会加入下一次迭代…' : '正在总结，结束后可继续发送…'
     if (live && !running) return '正在停止，可以先写下一条消息…'

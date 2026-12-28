@@ -222,6 +222,7 @@ export function settingsIPC(
 
 const lastQuestion = new WeakMap<Job, string>()
 const notifiedFirst = new WeakSet<Job>()
+const notifiedStage = new WeakSet<Job>()
 
 export function notifyCompletion(win: BrowserWindow, job: Job, policy: 'off' | 'all' | 'attention') {
   const question = job.status === 'running' && job.workflow?.question?.id
@@ -237,22 +238,37 @@ export function notifyCompletion(win: BrowserWindow, job: Job, policy: 'off' | '
     !Notification.isSupported()
   )
     return
-  const body = question
-    ? 'Agent 正在等待你的回答。'
-    : first && policy === 'all'
-      ? '首个可玩版本已通过复测，可以边制作边试玩。'
-      : job.status === 'passed'
-        ? '任务已完成。'
-        : job.status === 'partial'
-          ? job.forkRound
-            ? '手选分支已通过本地复测。'
-            : job.changes?.files.length
-              ? '已保留改动，仍有待解决项。'
-              : '本次未保留改动，请查看任务记录。'
-          : job.status === 'failed'
-            ? '运行失败。请查看任务记录。'
-            : ''
-  if (!body || (job.status === 'passed' && policy === 'attention')) return
+  const phase = job.producer?.phase
+  const prompt =
+    phase === 'review'
+      ? '制作阶段已完成复测，等待你的验收。'
+      : phase === 'hold'
+        ? '制作计划已暂停。'
+        : phase === 'blocked'
+          ? '制作验收未通过，请核对记录。'
+          : ''
+  if (job.ended && phase) {
+    if (!prompt || notifiedStage.has(job)) return
+    notifiedStage.add(job)
+  }
+  const body =
+    prompt ||
+    (question
+      ? 'Agent 正在等待你的回答。'
+      : first && policy === 'all'
+        ? '首个可玩版本已通过复测，可以边制作边试玩。'
+        : job.status === 'passed'
+          ? '任务已完成。'
+          : job.status === 'partial'
+            ? job.forkRound
+              ? '手选分支已通过本地复测。'
+              : job.changes?.files.length
+                ? '已保留改动，仍有待解决项。'
+                : '本次未保留改动，请查看任务记录。'
+            : job.status === 'failed'
+              ? '运行失败。请查看任务记录。'
+              : '')
+  if (!body || (!prompt && job.status === 'passed' && policy === 'attention')) return
   // Keep project names, paths and feedback off the lock screen.
   const notice = new Notification({ title: 'GameEvolve', body })
   notice.on('click', () => {

@@ -1,8 +1,9 @@
 import { Browser } from '../browser/browser.js'
 import type { Channel, Scenario, ReplayOptions } from '../browser/contracts.js'
 import type { Project } from '../core/contracts.js'
+import { validateCriteria, type Criteria } from '../core/criteria.js'
 import { evaluate, verifyRepeat } from '../core/review.js'
-import { retainedCriteria } from '../agent/production.js'
+import { replayContract } from '../agent/production.js'
 
 export type TestSite = {
   site: string
@@ -10,6 +11,8 @@ export type TestSite = {
   signal: AbortSignal
   channel: Channel
   observe?: ReplayOptions['observe']
+  /** Extra checks approved for this exact snapshot, never an edit grant. */
+  agreement?: Criteria
 }
 export async function playSet<T>(
   settings: TestSite,
@@ -37,7 +40,8 @@ export async function playSet<T>(
 }
 
 export async function doubleCheck(settings: TestSite, project: Project) {
-  const criteria = project.production?.proofs.length ? retainedCriteria(project.production) : undefined
+  const criteria = replayContract(project, settings.agreement)
+  if (criteria) validateCriteria(criteria, project)
   return playSet(settings, async (play) => {
     const pass = async () => {
       const captures = []
@@ -47,6 +51,12 @@ export async function doubleCheck(settings: TestSite, project: Project) {
     const first = await pass(),
       second = await pass()
     const errors = [...new Set([...first.errors, ...verifyRepeat(first, second)])]
-    return { first, second, errors, ok: !errors.length && !first.issues.length && !second.issues.length }
+    return {
+      first,
+      second,
+      criteria,
+      errors,
+      ok: !errors.length && !first.issues.length && !second.issues.length,
+    }
   })
 }

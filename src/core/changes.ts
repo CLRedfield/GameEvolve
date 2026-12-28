@@ -92,6 +92,9 @@ export function parseRetained(text: string) {
 }
 
 /** Nothing from a source file is included in job metadata. Only expand the requested patch. */
+export function previewParts(parts: StructuredPatch[]) {
+  return previewPatch({ parts, changes: stats(parts) })
+}
 export function previewPatch({ parts, changes }: ReturnType<typeof parseRetained>): PatchPreview {
   let remainingRows = 1400,
     remainingChars = 192 * 1024

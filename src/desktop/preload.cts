@@ -13,6 +13,9 @@ function listen<T extends unknown[]>(name: string, callback: (...args: T) => voi
   }
 }
 const api: Desktop = {
+  stageDiff: call('stageDiff'),
+  produce: call('produce'),
+  productionAction: call('productionAction'),
   brief: call('brief'),
   planChange: call('planChange'),
   applyChange: call('applyChange'),

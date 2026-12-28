@@ -4,8 +4,6 @@ import { servedPath } from '../browser/site.js'
 import { sha256, writeAtomic } from '../storage/files.js'
 import { localName } from '../storage/versions.js'
 import type { ReplacementFile } from './assets.js'
-export const recipeId = (value: import('../core/contracts.js').Project) =>
-  contentId(Buffer.from(JSON.stringify(value)))
 export const imageLimit = 12 * 1024 * 1024
 export const contentId = (data: Uint8Array) => createHash('sha256').update(data).digest('hex')
 export const raster = (path: string) => /\.(png|jpe?g|webp)$/i.test(path)

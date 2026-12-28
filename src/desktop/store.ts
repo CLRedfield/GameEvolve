@@ -1,3 +1,15 @@
+import { Producer } from './producer.js'
+import { ProducerBudget } from './producer-budget.js'
+import { diagnose } from '../studio/inspect.js'
+import { proveStage, verifyReading } from '../studio/delivery.js'
+import {
+  episodeSchema,
+  stageLimit,
+  finishEpisode,
+  interruptEpisode,
+  type Episode,
+  type Proof,
+} from '../studio/producer.js'
 import { requestLimit } from '../messages.js'
 import { ReferenceFiles, referencesSchema } from './references.js'
 import { qualitySchema } from '../core/quality.js'
@@ -66,6 +78,7 @@ const studies = {
   inspection: inspectionSchema,
 }
 const savedJob = z.object({
+  producer: episodeSchema.optional().catch(undefined),
   replacement: replacementSchema.optional(),
   exportOnly: z.boolean().optional(),
   revision: revisionRecord.optional(),
@@ -129,6 +142,8 @@ export const savedState = z.object({
 })
 
 type LaunchOptions = {
+  producer?: Episode
+  id?: string
   addition?: { digest: string } & (
     | { scenario: Scenario }
     | { revision: RevisionRecord }
@@ -180,6 +195,12 @@ export class Store {
   readonly directGrants = new Set<string>()
   private planner?: Controller
   private pending?: Promise<void>
+  readonly producer = new Producer(
+    this,
+    (parent, task, producer, first) =>
+      this.launch(task, { parent: parent.id, producer, id: first ? producer.run : undefined }),
+    (job) => this.notify(job),
+  )
 
   constructor(
     dir: string,
@@ -210,6 +231,11 @@ export class Store {
       for (const job of this.data.jobs)
         if (['running', 'stopping'].includes(job.status)) {
           job.status = 'stopped'
+          if (job.producer)
+            job.producer = interruptEpisode(
+              job.producer,
+              '上次运行中断。未自动重发；请核对剩余额度后再重做本阶段。',
+            )
           finishInbox(job)
           job.ended = Date.now()
           job.outcome = job.workflow?.question
@@ -351,6 +377,7 @@ export class Store {
       job !== this.data.jobs[0] ||
       job.status !== 'running' ||
       job.forkRound ||
+      job.producer ||
       job.task.mode !== 'pi' ||
       job.task.chat ||
       this.data.prefs.localOnly
@@ -428,6 +455,7 @@ export class Store {
   }
   retryTask(id: string, edit?: { goal?: string; feedback?: string }, options?: ResumeOptions) {
     const job = this.job(id)
+    if (job.producer) throw Error('请在项目工作台的制作人中重做本阶段。')
     if (job.forkRound) throw Error('请从原候选重新创建人工分支。')
     if (job.parent && !this.data.jobs.some((j) => j.id === job.parent))
       throw Error('早期记录缺少父版本，不能精确重跑。')
@@ -472,6 +500,7 @@ export class Store {
     if (
       this.active ||
       !job.workflow ||
+      job.producer ||
       job.task.mode !== 'pi' ||
       job.task.chat ||
       job.forkRound ||
@@ -530,6 +559,7 @@ export class Store {
     }
     if (replacement) {
       const old = this.job(replacement)
+      if (old.producer) throw Error('制作阶段不能作为普通消息重跑。')
       const book = this.data.books?.[old.threadId ?? old.id]
       if (
         !book ||
@@ -606,18 +636,32 @@ export class Store {
     const task = { ...source.task, feedback: '从第 ' + round + ' 轮撤回的候选开分支' }
     return this.launch(task, { parent: id, forkRound: round })
   }
-  private launch(task: Task, { parent, queue, forkRound, replace, resume, images, addition }: LaunchOptions) {
+  private launch(
+    task: Task,
+    {
+      parent,
+      queue,
+      forkRound,
+      replace,
+      resume,
+      images,
+      addition,
+      producer,
+      id = randomUUID(),
+    }: LaunchOptions,
+  ) {
     if (
       !((task.chat || task.create) && !task.site) &&
       (!isAbsolute(task.site) || resolve(task.site) === dirname(resolve(task.site)))
     )
       throw Error('请选择 Web 游戏目录或 Unity 工程根目录')
-    const source = parent ? this.job(parent) : undefined
+    const source = producer ? this.job(producer.input.id) : parent ? this.job(parent) : undefined
     const outputBase = storage?.runs ?? (queue ? source?.outputBase : this.data.outputBase)
     const policy = policies.parse(this.data.prefs)
     const demo = this.bundled(task.site)
     const artworkInput = addition && 'artwork' in addition ? addition.artwork : undefined
-    const exportOnly = !!artworkInput || source?.exportOnly || replace?.exportOnly
+    if (producer && task.mode === 'pi') policy.maxCalls = Math.min(policy.maxCalls, stageLimit(producer))
+    const exportOnly = !!producer || !!artworkInput || source?.exportOnly || replace?.exportOnly
     if (
       exportOnly ||
       addition ||
@@ -627,9 +671,9 @@ export class Store {
     )
       policy.writeMode = 'isolate'
     const path = outputFor(task.site)
-    const id = randomUUID()
     const job: Job = {
       id,
+      producer,
       threadId: replace?.threadId ?? source?.threadId ?? source?.id ?? id,
       originalSite:
         replace?.originalSite || replace?.task.site || source?.originalSite || source?.task.site || task.site,
@@ -687,6 +731,9 @@ export class Store {
     // A resumed answer is part of the launch transaction. Imports, site
     // validation or a second interruption can all happen before planner.begin.
     if (resume && planner) job.workflow = structuredClone(planner.current)
+    const budget = producer ? new ProducerBudget(producer) : undefined
+    let proof: Proof | undefined
+    let rejected: string | undefined
     const created: string[] = []
     let references: string[] | undefined
     try {
@@ -701,6 +748,13 @@ export class Store {
     }
     this.ctrl = controller
     this.planner = planner
+    budget?.watch(
+      () => {
+        this.save()
+        this.notify(job)
+      },
+      (error) => controller.abort(error),
+    )
     if (queue) this.notify(jobs[0])
     this.notify(job)
     // Only callbacks attached to the current run may mutate a job. Allow
@@ -719,13 +773,44 @@ export class Store {
     }
     const waiting = () =>
       attached() ? (job.messages?.filter((m) => m.kind === 'steer' && m.state === 'pending') ?? []) : []
+    const agreement =
+      producer && source?.producer?.run === producer.run ? source.producer.proof?.contract : undefined
+    // A final goal must not prevent an earlier stage from improving towards it.
+    const fallback =
+      producer && !producer.plan.steps.slice(producer.index).some((s) => s.kind === 'improve')
+        ? producer.plan.target
+        : undefined
     const execute = forkRound ? managed(branchRun(source!, forkRound)) : this.execute
     const input = replace ?? (resume && !source?.checkpoint ? source : undefined)
     this.pending = execute(task, job.output, this.root, controller.signal, emit, {
-      sealed: (version, status) => this.publishVersion(job, version, status, controller.signal),
+      sealed: async (version, status) => {
+        if (!producer) return this.publishVersion(job, version, status, controller.signal)
+        if (status !== 'passed' || !storage) return
+        try {
+          const origin = this.producer.origin(producer)
+          proof = await proveStage(
+            storage,
+            job,
+            version,
+            { output: this.job(origin.id).output, digest: origin.digest },
+            agreement,
+            controller.signal,
+            emit,
+          )
+        } catch (error) {
+          rejected = (error as Error).message || '制作验收未通过。'
+          emit(rejected)
+        }
+      },
       references,
       usage: track((value) => {
         job.usage = value
+        try {
+          budget?.charge(value, () => this.save())
+        } catch (error) {
+          controller.abort(error)
+          throw error
+        }
         this.notify(job)
       }),
       progress: (event) => {
@@ -792,7 +877,16 @@ export class Store {
         ),
       regression: addition && 'scenario' in addition ? addition.scenario : undefined,
       revision: job.revision,
-      expectedInput: addition?.digest ?? input?.frozen?.digest,
+      agreement,
+      fallbackCheck: fallback ? (first, second) => verifyReading(fallback, first, second) : undefined,
+      baselinePair:
+        producer?.plan.steps[producer.index]?.kind === 'check'
+          ? (project, first, second) => {
+              job.inspection = diagnose(project, producer.input.digest, first, second, agreement)
+            }
+          : undefined,
+      expectedWebRecipe: producer?.input.recipe,
+      expectedInput: producer?.input.digest ?? addition?.digest ?? input?.frozen?.digest,
       expectedSeed: input?.frozen?.seed,
       frozen: track((snapshot) => {
         job.frozen = snapshot
@@ -908,7 +1002,30 @@ export class Store {
         job.ended = Date.now()
         this.ctrl = undefined
         this.planner = undefined
-        const queue = followup(job)
+        if (producer && budget) {
+          budget.settle()
+          const failed =
+            job.status !== 'passed'
+              ? job.outcome || '阶段未通过完整回归。'
+              : !job.archiveDigest || job.archiveDigest === 'unavailable'
+                ? '未能封存阶段报告。'
+                : undefined
+          job.producer = finishEpisode(producer, proof, budget.failure ?? failed ?? rejected)
+          if (job.producer.phase === 'accepted') {
+            try {
+              this.producer.advance(job)
+              this.notify(job)
+              return
+            } catch (error) {
+              job.producer = {
+                ...job.producer,
+                phase: 'hold',
+                reason: ('下一阶段尚未启动：' + (error as Error).message).slice(0, 900),
+              }
+            }
+          }
+        }
+        const queue = producer ? undefined : followup(job)
         if (queue && !this.data.prefs.localOnly) {
           try {
             const p = this.data.prefs
@@ -1029,7 +1146,7 @@ export class Store {
   async manualPlan(id: string, undo: boolean) {
     const job = this.job(id)
     if (this.bundled(job.originalSite ?? '')) throw Error('内置示例请先导出副本，不能改动安装目录。')
-    if (job.exportOnly) throw Error('资源替换分支只支持导出副本，不能覆盖原工程。')
+    if (job.exportOnly) throw Error('该分支只支持导出副本，不能覆盖原工程。')
     if (job.task.create) throw Error('创造模式请导出工程副本，不覆盖原工程。')
     if (
       this.active ||
@@ -1109,6 +1226,7 @@ export class Store {
           original,
           parent,
           job.task.create ? job.workflow?.production?.design.title : undefined,
+          job.producer?.proof?.digest,
         )
       } finally {
         await release()

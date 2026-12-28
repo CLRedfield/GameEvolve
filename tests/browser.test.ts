@@ -21,6 +21,8 @@ import { pixelDifference } from '../src/studio/compare-art.js'
 import { contentId, installAsset } from '../src/studio/artwork.js'
 import { catalog, traceAssets } from '../src/studio/catalog.js'
 import { inspectGame } from '../src/studio/inspect.js'
+import { verifyReading } from '../src/studio/delivery.js'
+import { emptyCapture } from '../src/browser/contracts.js'
 import { verifyTour } from '../src/studio/replay.js'
 
 const channel = process.env.GAMEEVOLVE_BROWSER as Channel | undefined
@@ -207,7 +209,19 @@ test('项目体检双测并区分失败、漂移与覆盖：重开不会抹去�
     ],
   })
   const r = await inspectGame(
-    { site, temp: root, channel: channel!, signal: new AbortController().signal },
+    {
+      site,
+      temp: root,
+      channel: channel!,
+      signal: new AbortController().signal,
+      // The same stage's extra promise must survive a manual re-inspection.
+      agreement: {
+        visual: false,
+        targets: [
+          { metric: 'state', scenario: '试玩', step: '开局', key: 'status', op: 'eq', value: 'playing' },
+        ],
+      },
+    },
     project,
     'd'.repeat(64),
   )
@@ -217,13 +231,31 @@ test('项目体检双测并区分失败、漂移与覆盖：重开不会抹去�
     JSON.stringify(r.findings),
   )
   assert.ok(r.routes[0].wins && !r.routes[0].losses)
-  assert.equal(r.routes[0].assertions, 2)
+  assert.equal(r.routes[0].assertions, 3)
   assert.ok(r.findings.some((f) => f.route === '试玩：断言' && f.step === '错' && f.severity === 'failure'))
   assert.ok(r.findings.some((f) => f.route === '会话' && f.step === '读取' && f.severity === 'failure'))
   assert.ok(r.findings.some((f) => f.route === '空白' && f.severity === 'gap'))
   assert.ok(r.findings.some((f) => f.title.includes('重开') && f.severity === 'gap'))
   assert.ok(r.findings.some((f) => f.route === '试玩' && f.severity === 'risk' && f.fact.includes('28.0')))
   assert.ok(!JSON.stringify(r).includes('private state'))
+})
+
+test('交付仅指定读数时，两次均须达到阈值、类型一致、读数稳定，错误不暴露敏感字段', () => {
+  const rule = { scenario: '航灯', step: '点亮', field: 'moves', op: 'gte' as const, value: 2 }
+  const sample = (moves: number | string) => {
+    const capture = emptyCapture(rule.scenario)
+    capture.frames.push({ step: rule.step, state: { moves }, probes: {}, image: '', time_ms: 0 })
+    return [capture]
+  }
+  assert.equal(verifyReading(rule, sample(2), sample(2)), '2')
+  assert.throws(() => verifyReading(rule, sample(2), sample(3)), /不一致/)
+  assert.throws(() => verifyReading(rule, sample('2'), sample('2')), /实测 "2"/)
+  assert.throws(() => verifyReading(rule, sample(2), []), /缺少字段/)
+  assert.throws(() => verifyReading(rule, sample(2), sample(1)), /实测 1/)
+  assert.throws(
+    () => verifyReading(rule, sample('sk-' + 'X'.repeat(30)), sample(2)),
+    (e: Error) => e.message.includes('凭据') && !e.message.includes('XXX'),
+  )
 })
 
 test('演示只接受受限游戏输入，拒绝宽选择器、越界点和敏感字段', () => {

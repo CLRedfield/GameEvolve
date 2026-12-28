@@ -8,7 +8,7 @@ import { availableParallelism, freemem } from 'node:os'
 import { journeyStats } from './timeline.js'
 import { visualChoice, winner } from './competition.js'
 import { pendingTitles, settle } from '../agent/objectives.js'
-import { retainedCriteria, type StageProof } from '../agent/production.js'
+import { replayContract, retainedCriteria, type StageProof } from '../agent/production.js'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -200,8 +200,9 @@ export class Session {
   ) {
     for (const [path, value] of Object.entries(original)) this.journey.original[path] ??= value
     this.journey.initialStyle ??= structuredClone(project.style)
-    if (deps.criteria) {
-      this.criteria = CriteriaSchema.parse(deps.criteria)
+    const contract = deps.criteria ?? replayContract(project, deps.agreement)
+    if (contract) {
+      this.criteria = CriteriaSchema.parse(contract)
       validateCriteria(this.criteria, project)
     }
     this.rejected = [...(project.memory ?? [])]
@@ -564,6 +565,7 @@ export class Session {
     first.errors.push(...errors)
     let note: string | undefined
     if (!errors.length && first === baseline) {
+      this.deps.baselinePair?.(this.project, first, repeat)
       const uncovered = first.captures.some((c) =>
         c.frames.some((f) => !Object.keys(f.state).length && !Object.keys(f.probes).length),
       )
@@ -1130,11 +1132,25 @@ export class Session {
         await this.review(baseline)
         this.rounds[0] = round(0, baseline, 'baseline', this.baselineNote)
       } else if (
+        !this.criteria?.targets.length &&
         !this.project.scenarios.some((s) =>
-          s.steps.some((step) => Object.keys(step.probes).length || Object.keys(step.expect).length),
+          s.steps.some(
+            (step) =>
+              Object.keys(step.probes).length ||
+              Object.keys(step.expect).length ||
+              Object.keys(step.text).length,
+          ),
         )
       ) {
-        return this.checkpoint('partial', '未配置探针或状态断言，不能判断是否达标')
+        const repeat = this.repeats.get(baseline.captures)
+        if (!repeat || !this.deps.fallbackCheck)
+          return this.checkpoint('partial', '未配置探针或状态断言，不能判断是否达标')
+        try {
+          this.deps.fallbackCheck(baseline.captures, repeat)
+        } catch (error) {
+          return this.checkpoint('partial', error instanceof Error ? error.message : String(error))
+        }
+        this.deps.log('项目未配置断言，已用指定状态目标核对两轮实测结果。')
       }
       return await this.optimize(baseline)
     } catch (error) {

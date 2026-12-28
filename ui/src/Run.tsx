@@ -23,6 +23,7 @@ import './run.css'
 import { Changes } from './Changes.js'
 import { Reply } from './Reply.js'
 import { playable } from '../../src/routes.js'
+import { ProducerStatus } from './workshop/ProducerPanel.js'
 import { ProductionPlan, TaskPlan, type Control } from './Workflow.js'
 import { LiveReply, Activity, ConceptPreview, currentStep, elapsedSeconds, Stages } from './RunActivity.js'
 import { Tours } from './workshop/Tours.js'
@@ -906,6 +907,7 @@ export function Run({ onExport, job, show, reuse, created, blocked, viewing, con
   return (
     <>
       <div role="status">{live ? <LiveReply job={job} /> : <Reply value={currentStep(job, data)} />}</div>
+      {job.producer && <ProducerStatus job={job} />}
       {job.firstPlayableAt && (live || (job.workflow?.production?.proofs.length ?? 0) > 1) && (
         <div className="stage-play">
           <button className="subtle" disabled={opening} onClick={() => preview(true)}>
@@ -1105,7 +1107,7 @@ export function Run({ onExport, job, show, reuse, created, blocked, viewing, con
               title="从验收时的快照新建独立工程，包含游戏文件，不含对话和报告。不会覆盖原工程。"
             >
               <FolderOutput />
-              导出工程副本
+              {job.producer && job.producer.phase !== 'delivered' ? '导出阶段副本' : '导出工程副本'}
             </button>
           )}
           {!live && job.task.mode === 'pi' && job.lesson && (

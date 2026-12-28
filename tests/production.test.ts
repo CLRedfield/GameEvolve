@@ -345,6 +345,50 @@ test(
     const run = JSON.parse(await readFile(join(next, 'run.json'), 'utf8'))
     assert.equal(run.status, 'passed')
     assert.equal(run.rounds.at(-1).captures.length, 3)
+    // Creation stores its promises in proofs, not in step.expect. A later
+    // local check and a producer hand-off must actually read them again.
+    const { log, report } = author()
+    const check = {
+      mode: 'local' as const,
+      browser,
+      video: false,
+      rounds: 0,
+      site: join(next, 'play'),
+      config: join(next, 'project.json'),
+    }
+    const verified = join(root, 'verified')
+    const agreement = {
+      visual: false,
+      targets: [
+        {
+          metric: 'state' as const,
+          key: 'canReset',
+          op: 'eq' as const,
+          scenario: 'retry',
+          step: 'on',
+          value: true,
+        },
+      ],
+    }
+    assert.equal(await execute({ ...check, output: verified }, { log, report, agreement }), 'passed')
+    const proof = JSON.parse(await readFile(join(verified, 'run.json'), 'utf8'))
+    assert.equal(proof.measured.retained.length, 4)
+    assert.ok(
+      proof.measured.retained.every(
+        (t: { count: number; passed: number }) => t.count > 0 && t.passed === t.count,
+      ),
+    )
+    const path = join(verified, 'play', 'game.js')
+    const sourceText = await readFile(path, 'utf8')
+    assert.ok(sourceText.includes('lit=true'))
+    await writeFile(path, sourceText.replace('lit=true', 'lit=false'))
+    const broken = join(root, 'broken')
+    assert.equal(
+      await execute({ ...check, site: join(verified, 'play'), output: broken }, { log, report }),
+      'partial',
+    )
+    const rejection = JSON.parse(await readFile(join(broken, 'run.json'), 'utf8'))
+    assert.ok(rejection.rounds[0].issues.some((i: { probe: string }) => i.probe === 'lit'))
   },
 )
 

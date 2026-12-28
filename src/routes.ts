@@ -81,12 +81,23 @@ export function advance(existing: Book | undefined, job: Job, replace = false, j
   if (replace) {
     route.undo.push(route.tip)
     route.tip = job.id
-  } else if (job.forkRound || job.revision || job.replacement || route.tip !== job.parent) {
+  } else if (
+    job.forkRound ||
+    job.revision ||
+    job.replacement ||
+    job.producer?.run === job.id ||
+    (!job.producer && jobs?.find((j) => j.id === route.tip)?.producer?.run === route.id) ||
+    route.tip !== job.parent
+  ) {
     const lineage =
       jobs && job.parent && route.journal?.length
         ? chain(new Map(jobs.map((j) => [j.id, j])), job.parent)
         : undefined
     branch(book, job.id, job.id, lineage)
+    if (job.producer?.run === job.id) {
+      const title = Array.from(job.producer.plan.goal.replace(/\s+/g, ' '))
+      current(book).name = '制作 · ' + title.slice(0, 26).join('') + (title.length > 26 ? '…' : '')
+    }
   } else route.tip = job.id
   return book
 }

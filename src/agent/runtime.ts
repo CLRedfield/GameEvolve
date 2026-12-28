@@ -39,7 +39,7 @@ import { Session, save } from '../core/session.js'
 import { auditDesign, restoreProduction, stageGate } from './producer.js'
 import { consult, compactRoutes, productView } from './library.js'
 import { scaffold, selectedKits } from './kits.js'
-import { proposeDesign, type Design } from './production.js'
+import { proposeDesign, replayContract, type Design } from './production.js'
 import { agentFileLimit, restoreArtwork, copyReference, type Workspace } from '../core/workspace.js'
 import { editorShots, imagesFor } from '../pi/review.js'
 import { ModelFailure } from '../pi/progress.js'
@@ -309,7 +309,15 @@ class Workbench {
         this.ctl.production(p, board)
         this.ctl.contract(guards)
       }
-    } else delete this.project.production
+    } else {
+      const accepted = replayContract(this.project, deps.agreement)
+      if (accepted) {
+        const { guards, unfinished } = this.ctl.current
+        const inherited = guards ? combineCriteria(accepted, guards, [], false) : accepted
+        validateCriteria(inherited, this.project)
+        this.ctl.contract(CriteriaSchema.parse(inherited), unfinished)
+      }
+    }
     this.rounds = opts.rounds ?? this.project.max_rounds
     this.request = [opts.goal, opts.feedback].filter(Boolean).join('\n') || this.project.goal
     const spent = this.ctl.current.usage ?? usage(playModeFor(opts.playMode, opts.feedback ?? opts.goal))
@@ -349,7 +357,7 @@ class Workbench {
       : readyNodes(this.board)
           .slice(0, 3)
           .map((n) => n.id)
-    const producing = recipe.production
+    const producing = opts.create ? recipe.production : undefined
     const hints = recall(deps.experience ?? [], this.input.ws.info.engine, [
       ...(evidence?.issues.map((i) => i.kind) ?? []),
       ...(criteria?.targets.map((t) => t.metric) ?? []),

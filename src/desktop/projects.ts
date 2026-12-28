@@ -27,6 +27,8 @@ export function registerProjects(
       routes: project.scenarios.map((s) => ({
         name: s.id,
         steps: s.steps.length,
+        frames: s.steps.map((frame) => frame.id),
+        hasState: !!s.state,
         checks: stateAndTextChecks(project, s),
       })),
     }

@@ -313,6 +313,12 @@ export interface RunHooks {
   focus?: { image: string; description: string }
   controller?: import('../agent/control.js').Controller
   freezeSite?: boolean
+  /** Independently verified targets carried across milestones, never an edit grant. */
+  agreement?: import('./targets.js').Criteria
+  baselinePair?: (project: Project, first: Evidence, repeat: Evidence) => void
+  /** A user-specified, two-pass assertion for routes with no built-in checks. */
+  fallbackCheck?: (first: Capture[], repeat: Capture[]) => void
+  expectedWebRecipe?: string
   expectedInput?: string
   expectedSeed?: string
   frozen?: (input: { site: boolean; config: boolean; digest: string; seed?: string }) => void

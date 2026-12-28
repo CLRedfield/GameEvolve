@@ -29,6 +29,7 @@ export type ImageModel = { provider: string; id: string; name: string; subscript
 export type Provider = import('../model-controls.js').LoginProvider
 export type Theme = 'light' | 'dark' | 'system'
 export type Job = {
+  producer?: import('../studio/producer.js').Episode
   revision?: import('../studio/changes.js').RevisionRecord
   replacement?: import('../studio/assets.js').Replacement
   exportOnly?: boolean
@@ -102,6 +103,9 @@ export type SystemInfo = {
 export type DesktopMethod = Exclude<keyof Desktop, 'authEvent' | 'track' | 'progress' | 'studyProgress'>
 export type Expose = <K extends DesktopMethod>(name: K, handler: Desktop[K]) => void
 export interface Desktop {
+  stageDiff(id: string): Promise<PatchPreview>
+  produce(id: string, plan: import('../studio/producer.js').ProducerPlan): Promise<Job | null>
+  productionAction(id: string, action: import('../studio/producer.js').ProducerAction): Promise<Job | null>
   brief(id: string): Promise<import('../studio/changes.js').Brief>
   planChange(
     id: string,

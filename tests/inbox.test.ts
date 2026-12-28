@@ -10,6 +10,16 @@ import { entriesThrough, latestCards, type CardAction } from '../src/studio/jour
 import { current, chain, playable, restoreBooks } from '../src/routes.js'
 import { defaults } from '../src/desktop/preferences.js'
 import type { Job } from '../src/desktop/shared.js'
+import { Meter } from '../src/storage/meter.js'
+import { ProducerBudget } from '../src/desktop/producer-budget.js'
+import {
+  initialEpisode,
+  producerPlan,
+  nextEpisode,
+  stageLimit,
+  finishEpisode,
+  interruptEpisode,
+} from '../src/studio/producer.js'
 import { Store } from '../src/desktop/store.js'
 import { contextFor, continueTask, restoreThreads } from '../src/desktop/thread.js'
 import type { run, Task } from '../src/engine.js'
@@ -49,6 +59,147 @@ async function studio(t: TestContext, onNotify?: (job: Job) => void) {
   const task: Task = { mode: 'pi', site: join(dir, 'game'), goal: '统一界面风格', rounds: 3 }
   return { dir, runs, events, restore, store, task }
 }
+
+test('制作人跨阶段累计额度：保留后续尝试，验收与重做分流，独立交付不再需要模型', () => {
+  const input = { id: randomUUID(), digest: '1'.repeat(64), recipe: '2'.repeat(64) }
+  const edit = { kind: 'improve' as const, rounds: 2, review: false, instruction: '减少误触' }
+  const plan = producerPlan.parse({
+    goal: '验证核心玩法',
+    steps: [edit, { ...edit, review: true }],
+    minutes: 2,
+    model: 'demo:vision',
+    maxCalls: 4,
+    minChecks: 1,
+  })
+  assert.equal(producerPlan.safeParse({ ...plan, model: '' }).success, false)
+  assert.equal(producerPlan.safeParse({ ...plan, steps: [] }).success, false)
+  assert.equal(producerPlan.safeParse({ ...plan, minChecks: 0 }).success, false)
+  const start = initialEpisode(randomUUID(), plan, input)
+  assert.equal(stageLimit(start), 3)
+  let now = 0,
+    writes = 0
+  const budget = new ProducerBudget(start, () => now)
+  const meter = new Meter(stageLimit(start), (usage) => budget.charge(usage, () => writes++))
+  now = 1200
+  meter.consume()
+  meter.consume()
+  assert.equal(interruptEpisode(start, '崩溃').spentMs, 16200)
+  assert.equal(writes, 2)
+  now = 8400
+  budget.settle()
+  assert.equal(start.spentMs, 8400)
+  const proof = {
+    id: start.run,
+    digest: '3'.repeat(64),
+    recipe: '4'.repeat(64),
+    files: 1,
+    checks: 6,
+    scenes: 2,
+    steps: 8,
+    repeats: 0,
+  }
+  assert.equal(finishEpisode(start).phase, 'blocked')
+  const held = finishEpisode({ ...start, pause: true }, proof)
+  assert.equal(held.phase, 'hold')
+  const redo = nextEpisode(held, '重做')
+  assert.deepEqual(redo.input, input)
+  assert.equal(stageLimit(redo), 1)
+  assert.equal(redo.index, 0)
+  const next = nextEpisode(held)
+  assert.equal(next.input.id, start.run)
+  assert.equal(next.index, 1)
+  assert.equal(stageLimit(next), 2)
+  const second = new ProducerBudget(next, () => now)
+  const usage = new Meter(stageLimit(next), (s) => second.charge(s, () => writes++))
+  usage.consume()
+  usage.consume()
+  assert.throws(usage.consume, /调用上限/)
+  now += 2900
+  second.settle()
+  const reviewed = finishEpisode(next, { ...proof, id: randomUUID() })
+  assert.equal(reviewed.phase, 'review')
+  assert.equal(reviewed.spentMs, 11300)
+  assert.equal(reviewed.calls, 4)
+  assert.throws(() => nextEpisode(reviewed, '重做'), /调用额度/)
+  const delivery = nextEpisode(reviewed)
+  assert.equal(delivery.index, 2)
+  assert.equal(stageLimit(delivery), 0)
+  const final = new ProducerBudget(delivery, () => now)
+  now += 120000
+  final.settle()
+  assert.equal(delivery.spentMs, 120000)
+  assert.equal(finishEpisode(delivery, proof).phase, 'blocked')
+  assert.throws(() => nextEpisode({ ...reviewed, spentMs: 120000 }), /时间已用完/)
+})
+
+test('制作分支在调用前落账；重启、停机、普通队列、失效授权与回退不能隐式重发', async (t) => {
+  const { store, task, runs, restore } = await studio(t)
+  store.preferences({ ...defaults, writeMode: 'direct', extraSkills: ['test-skill'], imageMode: 'always' })
+  const root = store.start({ ...task, mode: 'local', rounds: 0, goal: undefined })
+  runs[0].hooks.checkpoint?.(true)
+  runs[0].finish('passed')
+  await flush()
+  const book = () => store.data.books![root.threadId!]
+  const input = { id: root.id, digest: '1'.repeat(64), recipe: '2'.repeat(64) }
+  const plan = producerPlan.parse({
+    goal: '提高可读性',
+    steps: [{ kind: 'improve', rounds: 2, review: false, instruction: '提示过载' }],
+    minutes: 4,
+    model: 'test:vision',
+    maxCalls: 3,
+    minChecks: 1,
+  })
+  const job = store.producer.start(root, plan, input, current(book()).id)
+  assert.equal(book().routes.length, 2)
+  assert.equal(book().main, root.id)
+  assert.equal(current(book()).id, job.id)
+  assert.equal(job.producer?.run, job.id)
+  assert.equal(job.writeMode, 'isolate')
+  assert.ok(job.exportOnly)
+  assert.equal(job.task.imageMode, 'off')
+  assert.equal(job.task.subscriptionOnly, true)
+  assert.deepEqual(job.task.extraSkills, [])
+  assert.equal(runs[1].hooks.policy?.maxCalls, 3)
+  assert.equal(runs[1].hooks.expectedInput, input.digest)
+  assert.equal(runs[1].hooks.expectedWebRecipe, input.recipe)
+  const meter = new Meter(3, runs[1].hooks.usage)
+  meter.consume()
+  const restored = restore()
+  const interrupted = restored.job(job.id)
+  assert.equal(interrupted.status, 'stopped')
+  assert.equal(interrupted.producer?.phase, 'blocked')
+  assert.equal(interrupted.producer?.calls, 1)
+  assert.ok(interrupted.producer!.spentMs >= 15000)
+  assert.equal(runs.length, 2)
+  assert.throws(() => store.post(job.id, '绕开授权', 'followup'))
+  assert.throws(() => store.retryTask(job.id), /制作人/)
+  store.producer.action(job, { kind: 'hold' })
+  meter.consume()
+  await store.stop()
+  assert.equal(job.producer?.phase, 'blocked')
+  assert.equal(job.producer?.calls, 2)
+  const action = { kind: 'retry' as const, note: '复核提示' }
+  store.preferences({ ...defaults, localOnly: true })
+  assert.throws(() => store.producer.action(job, action), /仅本地模式/)
+  assert.equal(job.producer?.phase, 'blocked')
+  assert.equal(runs.length, 2)
+  store.preferences(defaults)
+  const retry = store.producer.action(job, action)
+  assert.equal(runs[2].hooks.policy?.maxCalls, 1)
+  assert.equal(retry.task.site, join(root.output, 'play'))
+  assert.equal(retry.parent, job.id)
+  assert.equal(retry.producer?.calls, 2)
+  new Meter(1, runs[2].hooks.usage).consume()
+  runs[2].finish('failed')
+  await flush()
+  assert.throws(() => store.producer.action(retry, action), /调用额度/)
+  store.manage(root.threadId!, { kind: 'rewind', id: job.id })
+  assert.throws(() => store.producer.action(job, action), /最新阶段/)
+  store.manage(root.threadId!, { kind: 'restore', id: retry.id })
+  assert.equal(store.producer.action(retry, { kind: 'cancel' }).producer?.phase, 'cancelled')
+  assert.equal(restore().job(retry.id).producer?.phase, 'cancelled')
+  assert.equal(runs.length, 3)
+})
 
 test('消息附件只按内容复用，追问不自动携带，最后一个引用删除后才清理', async (t) => {
   const { dir, store, runs, restore } = await studio(t)

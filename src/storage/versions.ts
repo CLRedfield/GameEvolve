@@ -196,6 +196,7 @@ export async function exportVersion(
   original: string,
   parent: string,
   title?: string,
+  expected?: string,
 ) {
   if (!isVersion(paths, join(output, 'play'))) throw Error('没有已归档的工程副本，请先重新验收。')
   if (!isAbsolute(parent) || !isAbsolute(original) || inside(original, parent) || inside(paths.root, parent))
@@ -203,7 +204,9 @@ export async function exportVersion(
   if (!(await lstat(plainPath(parent))).isDirectory()) throw Error('请选择一个已有文件夹。')
   const label = (title?.trim() || basename(original)).replace(/[^\p{L}\p{N}_-]/gu, '').slice(0, 42) || 'Game'
   const target = join(parent, label + '-GameEvolve-' + randomUUID().slice(0, 8))
-  await restoreTree(paths, target, output, 'play', undefined, true)
+  const files = await loadIndex(output, 'play')
+  if (expected && checkoutDigest(files) !== expected) throw Error('封存版本已变化，不能按原验收结果导出。')
+  await restoreTree(paths, target, output, 'play', undefined, true, files)
   return target
 }
 

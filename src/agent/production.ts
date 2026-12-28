@@ -248,6 +248,16 @@ export function verifyOutcomes(coverage: Coverage, criteria: Criteria, evidence:
   }
 }
 
+// Preserve measurable promises when leaving creation mode. A past visual
+// review is not permission for another redesign. Milestone-specific targets
+// expire at the end of the plan rather than locking unrelated future work.
+export function replayContract(project: Pick<Project, 'production'>, prior?: Criteria) {
+  const fixed = project.production?.proofs.flatMap((p) => p.criteria.targets) ?? []
+  const targets = new Map([...fixed, ...(prior?.targets ?? [])].map((t) => [JSON.stringify(t), t]))
+  if (!targets.size) return
+  return CriteriaSchema.parse({ visual: false, targets: [...targets.values()] })
+}
+
 export function retainedCriteria(p: Production) {
   return CriteriaSchema.parse({
     visual: p.proofs.some((s) => s.criteria.visual),

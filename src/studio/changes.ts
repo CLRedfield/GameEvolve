@@ -4,7 +4,7 @@ export type Brief = {
   name: string
   goal: string
   style: string
-  routes: { name: string; steps: number; checks: number }[]
+  routes: { name: string; steps: number; checks: number; frames: string[]; hasState: boolean }[]
   production?: Production
 }
 

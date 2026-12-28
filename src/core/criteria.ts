@@ -34,17 +34,24 @@ const applies = (t: Target, scenario: string, step: string) =>
 
 // A creation proof usually stores its checks separately from the button
 // sequence. Count applicable checks per step, including wildcard targets.
-export function stateAndTextChecks(project: Project, scene: Project['scenarios'][number]) {
-  const targets =
-    project.production?.proofs
-      .flatMap((p) => p.criteria.targets)
-      .filter((t) => t.metric === 'state' || t.metric === 'text') ?? []
+export function stateAndTextChecks(
+  project: Project,
+  scene: Project['scenarios'][number],
+  contract?: Criteria,
+) {
+  const targets = (
+    contract?.targets ??
+    project.production?.proofs.flatMap((p) => p.criteria.targets) ??
+    []
+  ).filter((t) => t.metric === 'state' || t.metric === 'text')
   return scene.steps.reduce(
     (count, s) =>
       count +
       Object.keys(s.expect).length +
       Object.keys(s.text).length +
-      targets.filter((t) => applies(t, scene.id, s.id)).length,
+      targets.filter(
+        (t) => applies(t, scene.id, s.id) && !Object.hasOwn(t.metric === 'state' ? s.expect : s.text, t.key),
+      ).length,
     0,
   )
 }

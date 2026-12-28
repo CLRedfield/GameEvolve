@@ -127,6 +127,14 @@ function prompt(job: Job) {
 
 function UserMessage({ job, previous, text }: { job: Job; previous?: Job; text: string }) {
   const [expanded, expand] = useState(false)
+  if (job.producer) {
+    const { plan, index } = job.producer
+    return (
+      <p className="run-feedback">
+        制作 {index + 1} / {plan.steps.length + 1} · {plan.steps[index]?.instruction ?? '独立复测与交付'}
+      </p>
+    )
+  }
   if (job.resumed) {
     const answer = job.workflow?.answers.at(-1)
     const label =
@@ -417,7 +425,8 @@ export function Conversation({
         draft={draft}
         write={write}
         show={show}
-        local={prefs.localOnly}
+        models={models}
+        prefs={prefs}
       />
       {adjusting && (
         <ResumeSettings
@@ -488,7 +497,7 @@ export function Conversation({
             const old = turns.length - index - 1
             const busy = unavailable || !!edit
             const interrupted =
-              open && !job.forkRound && (job.status === 'failed' || job.status === 'stopped')
+              open && !job.forkRound && !job.producer && (job.status === 'failed' || job.status === 'stopped')
             const startEdit = () => {
               if (!open) show(job.id)
               editing({ id: job.id, goal: job.task.goal, feedback: job.task.feedback })
@@ -572,12 +581,12 @@ export function Conversation({
                       >
                         <ClipboardPaste />
                       </button>
-                      {!job.forkRound && raw && (
+                      {!job.forkRound && !job.producer && raw && (
                         <button className="icon" title="编辑提示词" disabled={busy} onClick={startEdit}>
                           <Pencil />
                         </button>
                       )}
-                      {!job.forkRound && (
+                      {!job.forkRound && !job.producer && (
                         <button
                           className="icon"
                           title="从原输入重新运行"

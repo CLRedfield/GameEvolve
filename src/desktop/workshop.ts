@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { BrowserWindow } from 'electron'
 import { identify, privateText } from '../adapters/project.js'
-import { ProjectSchema, type Project } from '../core/contracts.js'
+import { archivedProject } from '../studio/delivery.js'
+import { registerProducer } from './producer-ipc.js'
+import type { Project } from '../core/contracts.js'
+import { recipeId } from '../core/recipe.js'
 import { playable } from '../routes.js'
-import { inside, plainPath, storage, type Layout } from '../storage/layout.js'
+import { inside, storage, type Layout } from '../storage/layout.js'
 import { resources } from '../storage/runtime.js'
 import { isVersion, withVersion } from '../storage/versions.js'
 import { registerArtStudio } from './art-studio.js'
@@ -42,9 +44,7 @@ export class Workshop {
   }
   async source(id: string): Promise<Source> {
     const { job, paths } = this.version(id)
-    const project = ProjectSchema.parse(
-      JSON.parse(await readFile(plainPath(join(job.output, 'project.json')), 'utf8')),
-    )
+    const project = await archivedProject(job.output)
     return { job, paths, project }
   }
   get active() {
@@ -72,9 +72,16 @@ export class Workshop {
               job.output,
               async (site, digest) => {
                 if ((await identify(site)).engine !== 'web') throw Error('此操作仅支持 Web 保留版。')
+                const proof = job.producer?.proof
+                if (
+                  proof &&
+                  (proof.id !== id || proof.digest !== digest || proof.recipe !== recipeId(source.project))
+                )
+                  throw Error('保存点或配置与制作验收记录不一致，不能沿用该次验收。')
                 signal.throwIfAborted()
                 return task({
                   ...source,
+                  agreement: proof?.contract,
                   site,
                   digest,
                   signal,
@@ -102,6 +109,7 @@ export function registerWorkshop(
   registerProjects(win, workshop, expose, confirmUnity)
   registerLab(win, workshop, expose)
   registerArtStudio(win, workshop, expose)
+  registerProducer(win, workshop, expose)
   let capture: { id: string; recorder: Recorder; finished: Promise<void>; error?: string } | undefined
   const close = () => {
     workshop.cancel()

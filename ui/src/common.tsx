@@ -1,3 +1,4 @@
+import { phaseLabels } from '../../src/studio/producer.js'
 import { useEffect, useRef, type ReactNode } from 'react'
 import {
   X,
@@ -36,6 +37,8 @@ export const limitPaste =
   }
 export const leaf = (path: string) => path.split(/[\\/]/).filter(Boolean).pop() ?? path
 export const title = (job: Job) =>
+  (job.producer &&
+    '制作 · ' + (job.producer.plan.steps[job.producer.index]?.instruction ?? '独立复测与交付')) ||
   (job.task.chat && job.task.feedback) ||
   job.task.goal ||
   (job.parent && job.task.feedback) ||
@@ -49,6 +52,7 @@ export const nameOf = (job: Job) => {
     if (job.workflow?.paused) return '已暂停'
     if (job.workflow?.pauseRequested) return '准备暂停'
   }
+  if (job.producer && !active(job)) return '制作 · ' + phaseLabels[job.producer.phase]
   if (job.workflow?.question && (job.status === 'failed' || job.status === 'stopped')) return '中断 · 待回答'
   if (job.forkRound && job.status === 'partial') return '人工分支'
   if (job.status === 'partial' || job.status === 'passed') {
@@ -99,6 +103,15 @@ export function Status({ job }: { job: Job }) {
   if (job.status === 'running' && (job.workflow?.paused || job.workflow?.question)) {
     const Icon = job.workflow.question ? MessageCircleQuestion : CirclePause
     return <Icon size={15} aria-label={nameOf(job)} className="status running" />
+  }
+  if (job.producer && !active(job)) {
+    const phase = job.producer.phase
+    if (phase === 'blocked')
+      return <CircleAlert size={15} className="status failed" aria-label={nameOf(job)} />
+    if (phase === 'hold' || phase === 'review')
+      return <CirclePause size={15} className="status running" aria-label={nameOf(job)} />
+    if (phase === 'cancelled')
+      return <CircleStop size={15} className="status stopped" aria-label={nameOf(job)} />
   }
   const Icon = active(job)
     ? LoaderCircle

@@ -3,6 +3,7 @@ import { checkedHome, dataLocation, layout, selectHome } from '../src/storage/la
 import { describeUsage, Meter } from '../src/storage/meter.js'
 import {
   indexInput,
+  checkoutDigest,
   exportVersion,
   compactVersion,
   materializeVersion,
@@ -12,6 +13,7 @@ import {
   objectFile,
   loadIndex,
 } from '../src/storage/versions.js'
+import { compareStages } from '../src/studio/stage-diff.js'
 import { transfer, deliveryPlan } from '../src/storage/delivery.js'
 import { acquire } from '../src/storage/runtime.js'
 import { randomUUID, createHash } from 'node:crypto'
@@ -171,12 +173,35 @@ test('首个可玩快照独立归档且不可覆盖', async (t) => {
   assert.deepEqual(await loadIndex(join(output, 'first'), 'play'), after)
 })
 
+test('制作阶段逐行比较封存对象，拒绝被换过的起点', async (t) => {
+  const { output, paths, before, after, play } = await versionFixture(t)
+  const scenario = ScenarioSchema.parse({ id: 'entry', width: 600, height: 400, steps: [{ id: 'start' }] })
+  await pinFirstStage(output, before, scenario)
+  await writeFile(join(play, 'theme.css'), 'external')
+  const start = { output: join(output, 'first'), digest: checkoutDigest(before) }
+  const end = { output, digest: checkoutDigest(after) }
+  const net = await compareStages(paths, start, end)
+  assert.deepEqual(
+    net.files.map((f) => [f.path, f.added, f.removed]),
+    [
+      ['main.css', 1, 1],
+      ['theme.css', 1, 1],
+    ],
+  )
+  await assert.rejects(compareStages(paths, { ...start, digest: end.digest }, end), /保存点已变化/)
+})
+
 test('导出独立工程只读已验收快照，不覆盖工作副本、原工程或旧导出；损坏对象不发布', async (t) => {
   const { root, site, paths, play, output, after } = await versionFixture(t)
   const parent = join(root, 'exports')
   await mkdir(parent)
   await writeFile(join(play, 'main.css'), 'external')
   await writeFile(join(output, 'notes.txt'), '仅供工作区')
+  await assert.rejects(
+    exportVersion(paths, output, site, parent, undefined, '0'.repeat(64)),
+    /封存版本已变化/,
+  )
+  assert.deepEqual(await readdir(parent), [])
   await assert.rejects(exportVersion(paths, output, site, site), /原工程/)
   await assert.rejects(exportVersion(paths, output, site, paths.runs), /数据目录/)
   const exportOne = () => exportVersion(paths, output, site, parent)

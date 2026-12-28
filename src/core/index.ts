@@ -1,3 +1,4 @@
+import { recipeId } from './recipe.js'
 import { routeScene } from '../adapters/explore.js'
 import { playModeFor } from '../agent/play-policy.js'
 import { runAgent } from '../agent/runtime.js'
@@ -119,10 +120,9 @@ export async function execute(options: Options, deps: Dependencies): Promise<Sta
       !deps.freezeSite)
   )
     throw Error('换图只能作为已核对的本地分支输入。')
-  if (deps.artworkInput && recipe) {
-    const { recipeId } = await import('../studio/artwork.js')
-    if (deps.artworkInput.recipe !== recipeId(recipe)) throw Error('试验配置已改变，请重新核对换图。')
-  }
+  const expectedRecipe = deps.expectedWebRecipe ?? deps.artworkInput?.recipe
+  if (expectedRecipe && (!recipe || expectedRecipe !== recipeId(recipe)))
+    throw Error('项目配置已改变，请重新核对输入。')
   if (deps.revision || deps.regression || deps.artworkInput) opts.feedback = undefined
   if (deps.revision) {
     if (!recipe || opts.mode !== 'local' || deps.regression) throw Error('需求变更只能从独立的本地分支开始。')
@@ -178,6 +178,7 @@ export async function execute(options: Options, deps: Dependencies): Promise<Sta
       : 'fixed',
     !!opts.create && !recipe,
   )
+  if (expectedRecipe && ws.info.engine !== 'web') throw Error('该分支操作只能用于 Web 游戏。')
   if (ws.info.engine === 'unity') {
     if (opts.maxP95Ms || recipe?.max_p95_ms)
       throw Error('Unity PlayMode 未采集帧间隔，请移除 Web 专用的 P95 验收条件。')

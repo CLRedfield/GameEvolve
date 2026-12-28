@@ -36,9 +36,19 @@ function Lines({ file }: { file: PatchPreview['files'][number] }) {
 }
 
 /** A summary never contains source text. Fetch it only when the user opens a file. */
-function FileList({ id, stats, enabled }: { id: string; stats: ChangeStats; enabled: boolean }) {
+export function FileList({
+  id,
+  stats,
+  enabled,
+  ready,
+}: {
+  id: string
+  stats: Pick<ChangeStats, 'files'>
+  enabled: boolean
+  ready?: PatchPreview
+}) {
   const [selected, select] = useState<string>()
-  const [patch, load] = useState<PatchPreview>()
+  const [patch, load] = useState(ready)
   const [error, fail] = useState('')
   const requested = enabled && !!selected && !patch
   useEffect(() => {

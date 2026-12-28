@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/CLRedfield/GameEvolve/releases/download/v1.14.0/GameEvolve-1.14.0-win-x64.zip"><strong>下载 GameEvolve 1.14.0 · Windows x64 便携版</strong></a>
+  <a href="https://github.com/CLRedfield/GameEvolve/releases/download/v2.0.0/GameEvolve-2.0.0-win-x64.zip"><strong>下载 GameEvolve 2.0.0 · Windows x64 便携版</strong></a>
   &nbsp; · &nbsp; <a href="#第一次运行">快速上手</a>
   &nbsp; · &nbsp; <a href="docs/guide.md">使用手册</a>
   &nbsp; · &nbsp; <a href="docs/guide.md#源码与命令行">源码与 CLI</a>
@@ -21,6 +21,12 @@
 </picture>
 
 **按钮放大了，还能进游戏吗？** 在演示游戏《潮汐灯塔》里，GameEvolve 把「开始航行」的字号从 **14 px** 调到 **32 px**，再点击按钮，确认能进入第一关「穿过浅滩」。这是 v1.7.0 按本地配置运行的实测结果，原工程没有改动。
+
+## 2.0 · 从一个目标到可复核的交付
+
+打开 **[项目工作台 → 制作人](docs/guide.md#制作人)**，从已归档的 Web 版本安排「本地回归 → 模型改进 → 独立验收」。每个阶段都在独立制作分支上运行，共享时间和调用额度。需要你把关的环节可以停下来试玩；没有通过的版本不会自动传给下一阶段。
+
+不接模型也能试：用内置「雾岬信号」，指定点亮信标时 `status = won`，同时复现胜利和失败。交付前会从封存副本独立回放两次，展示实际读数、体检提示和相对起点的净改动。人工签收后可导出可独立运行的游戏，不覆盖原工程。
 
 ## 从构想开始
 
@@ -48,7 +54,7 @@
 
 ## 第一次运行
 
-1. **解压启动。** 下载 [GameEvolve 1.14.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v1.14.0/GameEvolve-1.14.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`（请保留旁边的 `app` 文件夹），无需安装 Node.js。有 D 盘时默认沿用 `D:\GameEvolve`，没有 D 盘也能使用。首次体验可点「雾岬信号」，无需账号，几步就能看到本地实测和导出结果。
+1. **解压启动。** 下载 [GameEvolve 2.0.0 · Windows x64 ZIP](https://github.com/CLRedfield/GameEvolve/releases/download/v2.0.0/GameEvolve-2.0.0-win-x64.zip)，完整解压后双击 `GameEvolve.exe`（请保留旁边的 `app` 文件夹），无需安装 Node.js。有 D 盘时默认沿用 `D:\GameEvolve`，没有 D 盘也能使用。首次体验可点「雾岬信号」，无需账号，几步就能看到本地实测和导出结果。
 2. **选择项目。** 点输入框下方的「选择项目」，打开你信任的游戏目录。
 
    | 游戏类型 | 选择哪个目录 | 本机需要 |
